@@ -1,0 +1,40 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {createMembers} from './members.mjs';
+import {registerVolunteer} from './registration.mjs';
+test('Självregistrering: egna profilfält, endast volontär, dubbletter, validering och atomisk sparning',()=>{
+ const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT DEFAULT 'volunteer',green_manual INTEGER DEFAULT 0,created_at INTEGER,must_change_password INTEGER DEFAULT 1)");const members=createMembers(db),queued=[],deps={members,configured:()=>true,passwordHash:()=> 'okänd slumpmässig hash',enqueueWelcome:id=>queued.push(id),shelterName:()=> 'Huskvarna'},p={name:'Åsa Exempel',email:'ASA@example.se',phone:'0701234567',messenger_url:'https://m.me/asa.exempel',birth_date:'1990-02-03'};
+ assert.deepEqual(registerVolunteer(db,p,deps),{ok:true});const u=db.prepare('SELECT * FROM users').get(),m=members.list()[0];assert.equal(u.role,'volunteer');assert.equal(u.green_manual,0);assert.equal(u.must_change_password,1);assert.equal(u.email,'asa@example.se');for(const k of ['name','phone','messenger_url','birth_date'])assert.equal(m[k],p[k]);assert.equal(m.board_role,'none');assert.equal(m.shelter,'Huskvarna');assert.deepEqual(queued,[u.id]);
+ registerVolunteer(db,{...p,name:'Skriv inte över'},deps);assert.equal(members.list()[0].name,p.name);assert.equal(queued.length,1);
+ for(const extra of [{role:'superadmin'},{green:true},{board_role:'chair'}])assert.throws(()=>registerVolunteer(db,{...p,...extra},deps),e=>e.status===400);
+ for(const invalid of [{email:'temp@katthem.local'},{messenger_url:'https://example.se/fel'},{birth_date:'2035-01-01'},{birth_date:'2000-02-31'},{phone:'x'.repeat(101)}])assert.throws(()=>registerVolunteer(db,{...p,email:'annan@example.se',...invalid},deps),e=>e.status===400);
+ assert.equal(db.prepare('SELECT count(*) n FROM users').get().n,1,'Valideringsfel ska rulla tillbaka kontot');
+ assert.throws(()=>registerVolunteer(db,{...p,email:'stangd@example.se'},{...deps,configured:()=>false}),e=>e.status===503);
+ registerVolunteer(db,{name:'Ny',email:'ny@example.se',phone:'',messenger_url:'',birth_date:''},deps);assert.equal(members.list().length,2);db.close();
+});
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {scryptSync} from 'node:crypto';
+import {createPortal} from './portal.mjs';
+test('Registreringslänk: adminstyrning, hemlig nyckel, rotation, avstängning och e-postkrav',{timeout:90000},async()=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'registration-')),password='RegistrationTest123!',db=new DatabaseSync(path.join(dir,'katthem.sqlite'));db.exec('CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT,active INTEGER DEFAULT 1)');for(const [id,role] of [[1,'superadmin'],[2,'volunteer']])db.prepare('INSERT INTO users VALUES(?,?,?,?,?,1)').run(id,'Test '+id,'test'+id+'@test.local','salt:'+scryptSync(password,'salt',64).toString('hex'),role);db.close();let portal;
+ try{portal=await createPortal({dataDir:dir,port:0,env:{...process.env,NODE_ENV:'test',BACKUP_ENABLED:'0',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});const base='http://127.0.0.1:'+portal.server.address().port,call=(route,method='GET',data,cookie,key)=>fetch(base+route,{method,headers:{...(cookie?{cookie}:{}),...(key?{'x-registration-key':key}:{}),...(data?{'content-type':'application/json'}:{})},body:data?JSON.stringify(data):undefined}),login=async id=>(await call('/api/login','POST',{email:'test'+id+'@test.local',password})).headers.get('set-cookie').split(';')[0],sa=await login(1),vol=await login(2);
+ assert.equal((await call('/api/portal/registration','POST',{},vol)).status,403);assert.equal((await call('/api/portal/registration','POST',{})).status,403);
+ const before=await(await call('/api/state','GET',null,sa)).json(),slot=before.slots.find(s=>!s.cancelled&&s.kind==='regular');assert.ok(slot);const namesRoute='/api/slots/'+slot.id+'/manual-names';
+ assert.equal((await call(namesRoute,'PUT',{names:'Anna, Erik',previous:''},vol)).status,403);
+ const savedResponse=await call(namesRoute,'PUT',{names:'Anna, Erik',previous:''},sa);assert.equal(savedResponse.status,200);const saved=await savedResponse.json(),updated=saved.slots.find(s=>s.id===slot.id);assert.equal(updated.manual_names,'Anna, Erik');assert.equal(updated.booked,slot.booked);assert.equal(saved.bookings.length,before.bookings.length);
+ assert.equal((await call(namesRoute,'PUT',{names:'Överskriv inte',previous:''},sa)).status,409);
+ assert.equal((await call(namesRoute,'PUT',{names:'x'.repeat(501),previous:'Anna, Erik'},sa)).status,400);
+ const publicState=await(await call('/api/state','GET',null,vol)).json();assert.equal(publicState.slots.find(s=>s.id===slot.id).manual_names,'Anna, Erik');
+ assert.equal((await call(namesRoute,'PUT',{names:'',previous:'Anna, Erik'},sa)).status,200);
+ const first=await(await call('/api/portal/registration','POST',{},sa)).json();assert.ok(first.png.startsWith('data:image/png;'));const key=new URL(first.url).hash.slice(1);assert.equal(key.length,64);
+ assert.equal((await call('/api/registration?shelter=huskvarna')).status,403);assert.equal((await call('/api/registration?shelter=huskvarna','GET',null,null,key)).status,200);
+ const html=await(await call('/registrera')).text();assert.ok(html.includes('Messenger-länk'));assert.ok(html.includes('Födelsedatum'));assert.ok(!(await(await call('/')).text()).includes('/registrera'));
+ assert.equal((await call('/api/_registration','POST',{})).status,404);
+ assert.equal((await call('/api/registration?shelter=huskvarna','POST',{name:'Ny',email:'ny@example.se',phone:'',messenger_url:'',birth_date:''},null,key)).status,503);
+ const next=await(await call('/api/portal/registration','POST',{},sa)).json();assert.notEqual(next.url,first.url);assert.equal((await call('/api/registration?shelter=huskvarna','GET',null,null,key)).status,403);
+ assert.equal((await call('/api/portal/registration','DELETE',{},sa)).status,200);assert.equal((await call('/api/registration?shelter=huskvarna','GET',null,null,new URL(next.url).hash.slice(1))).status,403);
+ }finally{await portal?.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
+});

@@ -162,6 +162,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   const rows=db.prepare("SELECT b.id,b.slot_id,b.user_id,u.name,s.title,s.start,s.end FROM bookings b JOIN users u ON u.id=b.user_id JOIN engagements e ON e.user_id=u.id JOIN slots s ON s.id=b.slot_id WHERE s.date=? AND s.cancelled=0 AND u.active=1 AND e.status='active' ORDER BY u.name COLLATE NOCASE,s.start,b.id").all(today),end=new Date(today+'T12:00:00Z');end.setUTCDate(end.getUTCDate()+6);const labels=displayNames(db.prepare('SELECT DISTINCT u.id user_id,u.name FROM users u JOIN bookings b ON b.user_id=u.id JOIN slots s ON s.id=b.slot_id WHERE s.date BETWEEN ? AND ? AND s.cancelled=0').all(today,end.toISOString().slice(0,10)));
   return rows.filter(row=>!labels.get(row.user_id).ambiguous).map(row=>({booking_id:row.id,pass_key:displayPassKey(home,key,today,row.slot_id),choice:createHmac('sha256',secret).update(JSON.stringify([home,key,today,row.id])).digest('hex'),label:labels.get(row.user_id).label,title:row.title,start:row.start,end:row.end}));
  }
+ registry.exec('CREATE TABLE IF NOT EXISTS registration_links(home TEXT PRIMARY KEY,token TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1)');
  const displays=createScheduleDisplay(registry),displayQrCache=new Map();
  const tickets=createPresenceTickets({secret,validBinding:displays.validBinding}),presenceGrants=createPresenceGrants({tickets,validBinding:displays.validBinding});
  const deviceCookieName=home=>(env.NODE_ENV==='production'?'__Host-':'')+'display_device_'+home;
@@ -184,6 +185,19 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    const origin=env.APP_URL?new URL(env.APP_URL).origin:'http://'+req.headers.host;
    if(write&&req.headers.origin&&req.headers.origin!==origin)fail('Begäran blockerades.',403);
    if(write&&['/api/login','/api/password-reset/request','/api/password-reset/confirm'].includes(url.pathname)){const family=url.pathname==='/api/login'?'login':'reset',key=family+':'+req.socket.remoteAddress;let rate=rates.get(key);if(!rate||rate.until<Date.now()){rate={count:0,until:Date.now()+60000};rates.set(key,rate)}if(++rate.count>(family==='login'?15:10))fail('För många försök. Vänta en minut.',429)}
+   const registrationFiles={'/registrera':'registration.html','/registration.js':'registration.js'};
+   if(Object.hasOwn(registrationFiles,url.pathname)){
+    if(req.method!=='GET')fail('Metoden stöds inte.',405);const file=registrationFiles[url.pathname];res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});return res.end(readFileSync(path.join(root,'public',file)));
+   }
+   if(url.pathname==='/api/registration'){
+    if(!['GET','POST'].includes(req.method))fail('Metoden stöds inte.',405);
+    const home=url.searchParams.get('shelter'),key=req.headers['x-registration-key'],link=registry.prepare('SELECT * FROM registration_links WHERE home=? AND enabled=1').get(home||'');
+    if(!house(home)||!link||typeof key!=='string'||key!==link.token)fail('Registreringslänken är stängd eller ogiltig. Be katthemmet om en ny länk.',403);
+    limitRate('registration:'+req.socket.remoteAddress,req.method==='POST'?10:60);
+    if(req.method==='GET')return send({shelter:house(home).name});
+    const fields=json(await bytes(req)),w=await worker(home),response=await fetch(w.address+'/api/_registration',{method:'POST',headers:{'x-portal-secret':secret,'x-registration-proof':secret,'content-type':'application/json'},body:JSON.stringify(fields)}),result=await response.json();return send(result,response.status);
+   }
+   if(url.pathname.startsWith('/api/_registration'))fail('Funktionen finns inte.',404);
    const displayFiles={'/visning':'display.html','/display.js':'display.js','/display.css':'display.css'};
    if(Object.hasOwn(displayFiles,url.pathname)){
     if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const file=displayFiles[url.pathname];
@@ -221,6 +235,14 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    const requested=req.headers['x-katthem']||url.searchParams.get('shelter');
    if(requested)target=String(requested);
    const cookie=(value,max=86400)=>'portal_session='+value+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+max+(env.NODE_ENV==='production'?'; Secure':'');
+   if(url.pathname==='/api/portal/registration'){
+    if(!p||!['admin','superadmin'].includes(access(p,target))||requiresPasswordChange(p.user))fail('Du saknar administratörsbehörighet.',403);
+    if(!['GET','POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);
+    if(req.method==='POST'){registry.prepare('INSERT INTO registration_links(home,token,enabled) VALUES(?,?,1) ON CONFLICT(home) DO UPDATE SET token=excluded.token,enabled=1').run(target,randomBytes(32).toString('hex'));}
+    if(req.method==='DELETE'){registry.prepare('UPDATE registration_links SET enabled=0 WHERE home=?').run(target);return send({enabled:false});}
+    const row=registry.prepare('SELECT * FROM registration_links WHERE home=? AND enabled=1').get(target);if(!row)return send({enabled:false});
+    const link=new URL('/registrera',origin);link.searchParams.set('shelter',target);link.hash=row.token;const {default:QR}=await import('qrcode');return send({enabled:true,url:link.href,png:await QR.toDataURL(link.href,{width:384,margin:4,errorCorrectionLevel:'M'}),shelter:house(target).name});
+   }
    if(p&&requiresPasswordChange(p.user)&&url.pathname.startsWith('/api/')){
     if(url.pathname==='/api/state'&&req.method==='GET')return send({password_change_required:true,user:{id:p.user.id,name:p.user.name,email:p.user.email,role:p.user.role,must_change_password:true},branding:createBranding((await worker(p.source)).db).get()});
     if(!['/api/password','/api/logout'].includes(url.pathname))return send({error:'Byt lösenord innan du fortsätter.',code:'PASSWORD_CHANGE_REQUIRED'},403);

@@ -1,3 +1,4 @@
+import {registerVolunteer} from './registration.mjs';
 import {sharedEventStats} from './shared-event-stats.mjs';
 import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
 import {createAgePolicy} from './age-policy.mjs';
@@ -50,6 +51,7 @@ const portalRegistry=process.env.PORTAL_REGISTRY_PATH?new DatabaseSync(process.e
 portalRegistry?.exec('PRAGMA busy_timeout=5000');
 const currentShelterName=()=>portalRegistry?.prepare('SELECT name FROM shelters WHERE id=?').get(process.env.PORTAL_SHELTER_ID)?.name||process.env.PORTAL_SHELTER_NAME||'Katthemmet';
 const members=createMembers(db);
+if(!db.prepare('PRAGMA table_info(slots)').all().some(c=>c.name==='manual_names'))db.exec("ALTER TABLE slots ADD COLUMN manual_names TEXT NOT NULL DEFAULT ''");
 const volunteers=createVolunteers(db,members,hash,{onCreated:id=>passwordReset.enqueueWelcome(id)});
 const news=createNews(db);
 const bookingSettings=createBookingSettings(db);
@@ -288,6 +290,10 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/_event/eligibility'&&req.method==='POST'){
   if(!process.env.GATEWAY_SECRET||req.headers['x-event-actor']!==process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);const fields=await body(req),uid=Number(fields.user_id);engagements.assertBook(uid,{admin:fields.admin===true});const status=engagements.get(uid);return send({intro_budget:fields.admin||!status.intro_pending?null:status.intro_remaining+sharedEventStats(portalRegistry,process.env.PORTAL_SHELTER_ID,uid,{introStartedAt:status.intro_started_at}).introBookings,intro_started_at:status.intro_started_at});
  }
+ if(url.pathname==='/api/_registration'&&req.method==='POST'){
+  if(!process.env.GATEWAY_SECRET||req.headers['x-registration-proof']!==process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);
+  const result=registerVolunteer(db,await body(req),{members,configured:()=>emailSettings.status().configured,passwordHash:()=>hash(temporaryPassword()),enqueueWelcome:passwordReset.enqueueWelcome,shelterName:currentShelterName});void passwordReset.runWelcome().catch(()=>{});return send(result);
+ }
  if(url.pathname==='/api/branding'&&req.method==='GET')return send(branding.get());
  if(url.pathname==='/healthz'&&req.method==='GET'){db.prepare('SELECT 1').get();return send({ok:true})}
  if(url.pathname.startsWith('/api/')){
@@ -422,6 +428,12 @@ const server=http.createServer(async(req,res)=>{
  }
  if(/^\/api\/news\/\d+\/dismiss$/.test(url.pathname)&&req.method==='POST'){const p=await body(req);news.dismiss(user.id,Number(url.pathname.split('/')[3]),p.revision);return send(snapshot(user))}
  if(!isAdmin(user))fail('Du saknar administratörsbehörighet.',403);
+ if(/^\/api\/slots\/\d+\/manual-names$/.test(url.pathname)&&req.method==='PUT'){
+  const id=Number(url.pathname.split('/')[3]),p=await body(req);if(!p||typeof p.names!=='string'||p.names.length>500||/[\r\n\0]/.test(p.names)||typeof p.previous!=='string'||Object.keys(p).some(k=>!['names','previous'].includes(k)))fail('Ange namn på en rad, högst 500 tecken.');
+  const slot=db.prepare('SELECT manual_names FROM slots WHERE id=?').get(id);if(!slot)fail('Passet finns inte.',404);
+  if(slot.manual_names!==p.previous)fail('Namnen har ändrats. Öppna passet igen innan du sparar.',409);
+  db.prepare('UPDATE slots SET manual_names=? WHERE id=?').run(p.names.trim(),id);return send(snapshot(user));
+ }
  if(url.pathname==='/api/volunteer-status'&&req.method==='GET')return send({users:volunteerStatusRows()});
  if(/^\/api\/engagements\/\d+\/checklist$/.test(url.pathname)){
   if(req.method!=='GET')fail('Metoden stöds inte.',405);
