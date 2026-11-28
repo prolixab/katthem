@@ -793,3 +793,16 @@ Admin och SA kan under Volontärer skapa, ersätta och stänga en registreringsl
 
 ### Manuella namn på pass
 Admin och SA kan skriva en enkel namnrad (högst 500 tecken) under Hantera pass → Namn utan konto. Texten visas separat i det inloggade schemat samt på visningssidan när namnvisning är aktiv. Den skapar inga konton eller bokningar och påverkar inte bemanningstal, grönmarkering, åldersregler, incheckning eller genomförda pass. Rensa genom att spara tom rad. Samtidiga ändringar skyddas med kontroll av föregående text. Inställda pass visar inte namnanteckningen. Använd förnamn för visningssidan.
+
+### Ändra serien av volontärsträffar
+Administration → Skapa och planera → Automatiska pass för katthemmet kan ändra titel, beskrivning, månadens första–fjärde valda veckodag och klockslag för alla framtida aktiva automatiska volontärsträffar. Användaren bekräftar omfattningen. Befintliga pass-ID, deltagare och extra information bevaras; inställda, påbörjade och historiska tillfällen lämnas kvar. Även flyttade automatiska träffar omfattas. Bokningsöverlapp stoppar ändringen atomiskt. Bokade personer får ordinarie ändringsmejl när e-post är konfigurerad. Kommande nygenerering följer samma regel. Återkommande extra arbetspass skapas via Skapa extra / återkommande pass med veckovis intervall, slutdatum och förhandsgranskning; varje sådant tillfälle redigeras separat.
+
+Rättelse: manuella namn visas även på veckoschemats passkort i både vecko- och listvy för inloggade volontärer, samordnare, admin och SA. Uppgiften visas separat från riktiga bokningar och påverkar inga antal.
+
+### Kompakt Hantera pass
+Passfönstret visar först datum/tid, bemanning och bokade personer samt enkel bokning. Manuella namn, rutiner/passinformation, återkommande bokning och administrativa passåtgärder är hopfällda vid öppning. Extra information markeras på avsnittets rubrik. Kalenderlänk, Stäng och egen avbokning ligger längst ned. Behörigheter, bekräftelser och avbokningsregler är oförändrade. Fönstret och bokningsraden anpassas till mobil.
+
+### Kompakta volontärskort och profiler
+Listkorten visar namn, roll, katthem, status och genomförda pass. Styrelsens kontaktansvar och kopplade katthem behålls synliga. Kontaktuppgifter, utbildning, volontärspåse, uppdrag och administrativa åtgärder finns i profilen. Sökning sker fortsatt även i dolda kortuppgifter. Profilen visar kontaktuppgifter och aktivitetsuppgifter överst och hopfällda avsnitt för introduktion, uppdrag, engagemang och kontoåtgärder. Samtliga tidigare fält och behörighetskontroller behålls. Senaste inloggning är inte närvaro och saknad närvarobekräftelse betyder inte frånvaro.
+
+I denna uppdatering ändras framtida aktiva automatiska volontärsträffar en gång till 15:30–16:30 i respektive katthem. Datum, deltagare och information bevaras; inställda och påbörjade tillfällen lämnas kvar. Nya träffar får samma tid. Senare adminändringar sparas och skrivs inte över vid omstart. Den uttryckligen begärda engångsflytten behåller deltagarna även om deras andra pass överlappar; senare serieändringar har överlappskontroll.

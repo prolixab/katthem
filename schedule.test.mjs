@@ -98,3 +98,11 @@ test('Volontärschema visar visningsnamn utan att lämna ut andras bokningar ell
  db.prepare('INSERT INTO bookings VALUES(6,3,10)').run();assert.deepEqual(get().slots[0].names,['Anna','Bo']);
  }finally{db.close()}
 });
+
+test('Manuella namn visas på veckoschemats passkort för både admin och volontär',()=>{
+ const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),context=vm.createContext({state:{bookings:[]},esc:escape,needsStaffing:()=>true,past:()=>false,staffing:()=> '0 anmälda',experienceLabel:()=> 'Saknar grönmarkerad'});vm.runInContext(scheduleSource,context);
+ const slot={id:42,start:'08:00',end:'12:00',title:'Morgonpass',kind:'regular',names:[],manual_names:'Anna <test>, Erik',booked:0,green_booked:0};context.slot=slot;
+ for(const admin of [true,false]){context.admin=admin;const html=vm.runInContext('scheduleSlot(slot,admin)',context);assert.match(html,/Manuellt: Anna &lt;test&gt;, Erik/);assert.match(html,/0 anmälda/);assert.doesNotMatch(html,/<test>/)}
+ context.slot={...slot,cancelled:true};assert.doesNotMatch(vm.runInContext('scheduleSlot(slot,true)',context),/Manuellt:/);
+ context.slot={...slot,manual_names:''};assert.doesNotMatch(vm.runInContext('scheduleSlot(slot,false)',context),/Manuellt:/);
+});

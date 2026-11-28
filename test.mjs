@@ -311,7 +311,7 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  assert.deepEqual((await(await call('state','GET',null,vc)).json()).volunteer_info,info);
  // Monthly meetings follow open house, with editable information and durable cancellation/moves.
  const meetingState=await(await call('state','GET',null,ac)).json(),meeting=meetingState.slots.find(s=>s.volunteer_meeting&&!s.cancelled&&new Date(s.date+'T'+s.end)>new Date());
- assert.ok(meeting);assert.equal(meeting.start,'15:00');assert.equal(meeting.end,'16:00');assert.equal(meeting.kind,'event');assert.ok(meetingState.slots.some(s=>s.date===meeting.date&&s.kind==='open_house'&&s.end==='15:00'));
+ assert.ok(meeting);assert.equal(meeting.start,'15:30');assert.equal(meeting.end,'16:30');assert.equal(meeting.kind,'event');assert.ok(meetingState.slots.some(s=>s.date===meeting.date&&s.kind==='open_house'&&s.end==='15:00'));
  assert.equal((await call('slots/'+meeting.id,'PATCH',{extra_info:'Nästa träff: välkomna!'},vc)).status,403);
  assert.equal((await call('slots/'+meeting.id,'PATCH',{extra_info:'Nästa träff: välkomna!'},newAdminCookie)).status,200);
  assert.equal((await call('slots/'+meeting.id,'PATCH',{extra_info:'Information från superadmin'},ac)).status,200);
@@ -521,7 +521,7 @@ test('Gränssnitt: roller, öppet hus, påminnelser och bekräftelse över rekom
  await vm.runInContext('bookSlot(5,undefined,true)',context);assert.match(elements.get('#modal').innerHTML,/Passens tider överlappar/);
  assert.equal(requests[2].confirmOverlap,false);await elements.get('#confirm-overlap').onclick();assert.equal(requests[3].confirmOverlap,true);assert.equal(requests[3].confirmOverLimit,true);
 
- for(const role of ['admin','superadmin']){fixture.user.role=role;vm.runInContext('slotDialog(5)',context);assert.match(elements.get('#modal').innerHTML,/Bekräfta bokning/);document.querySelector('#book-user').value='2';await elements.get('#book').onclick();const selfRequest=requests.at(-1);assert.equal(selfRequest.slotId,5);assert.equal(selfRequest.userId,undefined);}
+ for(const role of ['admin','superadmin']){fixture.user.role=role;vm.runInContext('slotDialog(5)',context);assert.match(elements.get('#modal').innerHTML,/Bekräfta bokning/);assert.match(elements.get('#modal').innerHTML,/compact-slot-dialog/);assert.match(elements.get('#modal').innerHTML,/<details class="compact-pass-section">/);assert.doesNotMatch(elements.get('#modal').innerHTML,/<details[^>]*\bopen\b/);document.querySelector('#book-user').value='2';await elements.get('#book').onclick();const selfRequest=requests.at(-1);assert.equal(selfRequest.slotId,5);assert.equal(selfRequest.userId,undefined);}
  fixture.bookings=[{id:99,slot_id:5,user_id:fixture.user.id}];vm.runInContext('slotDialog(5)',context);assert.match(elements.get('#modal').innerHTML,/Avboka pass/);assert.doesNotMatch(elements.get('#modal').innerHTML,/id="book"/);assert.doesNotMatch(elements.get('#modal').innerHTML,/Din bokning|Boka mig själv/);fixture.bookings=[];
  fixture.user.role='admin';vm.runInContext("view='admin';render()",context);assert.match(vm.runInContext('bulletinBoard()',context),/Skapa händelse/);vm.runInContext("view='members';render()",context);assert.doesNotMatch(elements.get('#app').innerHTML,/data-reset-password=|data-role-user=/);vm.runInContext('memberProfile(2)',context);assert.match(elements.get('#modal').innerHTML,/Byt lösenord/);assert.doesNotMatch(elements.get('#modal').innerHTML,/data-role-user=/);assert.doesNotMatch(elements.get('#app').innerHTML,/data-action="new-admin"/);assert.doesNotMatch(elements.get('#app').innerHTML,/id="email-settings"/);
  vm.runInContext('memberForm()',context);assert.doesNotMatch(elements.get('#modal').innerHTML,/option value="admin"/);
@@ -543,7 +543,7 @@ test('Gränssnitt: roller, öppet hus, påminnelser och bekräftelse över rekom
  assert.match(staffingSample,/Sista dagen/);assert.doesNotMatch(staffingSample,/Utanför perioden/);assert.equal((staffingSample.match(/staffing-week-divider/g)||[]).length,2);assert.match(staffingSample,/Vecka 19/);assert.match(staffingSample,/Vecka 20/);
  vm.runInContext("recurringForm(5)",context);assert.match(elements.get('#modal').innerHTML,/Varannan vecka/);assert.match(elements.get('#modal').innerHTML,/Förhandsgranska/);
  assert.equal(vm.runInContext("experienceLabel({green_booked:1})",context),'✓ Grönmarkerad volontär bokad');
- vm.runInContext('newSlot()',context);assert.match(elements.get('#modal').innerHTML,/Skapa extra pass/);assert.match(elements.get('#modal').innerHTML,/slot-repeat/);assert.match(elements.get('#modal').innerHTML,/Varannan vecka/);
+ vm.runInContext('newSlot()',context);assert.match(elements.get('#modal').innerHTML,/Skapa extra eller återkommande pass/);assert.match(elements.get('#modal').innerHTML,/slot-repeat/);assert.match(elements.get('#modal').innerHTML,/Varannan vecka/);
  // Manuals follow the signed-in role, including the shared introduction page.
  vm.runInContext("view='info';render()",context);
  assert.match(elements.get('#app').innerHTML,/Manual för admin/);assert.ok(elements.get('#app').innerHTML.indexOf('Manual för admin')<elements.get('#app').innerHTML.indexOf('Lägga till och importera volontärer'));

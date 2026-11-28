@@ -14,7 +14,7 @@ import {createNews} from './news.mjs';
 import {createCsvExports} from './csv-exports.mjs';
 import {createVolunteers} from './volunteers.mjs';
 import {checklistGroups,createChecklist} from './checklist.mjs';
-import {createSchedule,createAutomaticScheduleSettings} from './schedule.mjs';
+import {createSchedule,createAutomaticScheduleSettings,meetingDate,migrateMeetingTime} from './schedule.mjs';
 import {createNotifications} from './notifications.mjs';
 import {createPasswordReset} from './password-reset.mjs';
 import {calendarEvent,calendarEvents} from './calendar.mjs';
@@ -134,7 +134,8 @@ function ensureOpenHouse(){
  for(const {date} of db.prepare("SELECT DISTINCT date FROM slots WHERE kind='open_house' AND date>=?").all(localDate(now))){
   if(db.prepare('SELECT 1 FROM volunteer_meeting_origins WHERE date=?').get(date))continue;
   const existing=db.prepare("SELECT id FROM slots WHERE date=? AND start='15:00' AND end='16:00' AND title='Volontärsträff' AND kind='event' ORDER BY id LIMIT 1").get(date);
-  const id=existing?.id||Number(db.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind,extra_info) VALUES(?,'15:00','16:00','Volontärsträff',0,'Gemensam volontärsträff efter öppet hus. Träffen pågår i en timme.',0,'event','')").run(date).lastInsertRowid);
+  const rule=automaticSchedule.get().meeting_rule,target=meetingDate(date,rule);if(new Date(target+'T'+rule.start)<=now)continue;
+ const id=existing?.id||Number(db.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind,extra_info) VALUES(?,?,?,?,0,?,0,'event','')").run(target,rule.start,rule.end,rule.title,rule.note).lastInsertRowid);
   db.prepare('INSERT INTO volunteer_meeting_origins(date,slot_id) VALUES(?,?)').run(date,id);
  }
  db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e}
@@ -157,6 +158,7 @@ const csvExports=createCsvExports(db,emailSettings,{shelterName:currentShelterNa
 const schedule=createSchedule(db,sundayRules);schedule.ensure();
 function assertPortalIntroduction(uid,options={}){engagements.assertBook(uid,options);}
 const notifications=createNotifications(db,emailSettings);
+migrateMeetingTime(db,{queue:notifications.queue});
 const passwordReset=createPasswordReset(db,emailSettings,hash,{verifyPassword:verify,shelterId:process.env.PORTAL_SHELTER_ID});
 db.exec("CREATE TABLE IF NOT EXISTS volunteer_info(id INTEGER PRIMARY KEY CHECK(id=1),location TEXT NOT NULL DEFAULT '',access TEXT NOT NULL DEFAULT '',introduction TEXT NOT NULL DEFAULT '',routines TEXT NOT NULL DEFAULT ''); INSERT OR IGNORE INTO volunteer_info(id) VALUES(1)");
 // Apply the confirmed address once; future admin edits remain intact.

@@ -44,12 +44,17 @@ export function upgradeSundayShifts(db,now=new Date()){
 }
 
 // Stored in each shelter database; disabling never deletes bookings or history.
+export const defaultMeetingRule={title:'Volontärsträff',start:'15:30',end:'16:30',note:'Gemensam volontärsträff efter öppet hus. Träffen pågår i en timme.',weekday:0,week:1};
+export function meetingDate(anchor,rule){const d=new Date(anchor.slice(0,7)+'-01T12:00:00Z');d.setUTCDate(1+(rule.weekday-d.getUTCDay()+7)%7+(rule.week-1)*7);return d.toISOString().slice(0,10)}
 export function createAutomaticScheduleSettings(db){
  db.exec('CREATE TABLE IF NOT EXISTS automatic_schedule_settings(id INTEGER PRIMARY KEY CHECK(id=1),social INTEGER NOT NULL DEFAULT 1,meeting INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 0);INSERT OR IGNORE INTO automatic_schedule_settings(id) VALUES(1);CREATE TABLE IF NOT EXISTS suppressed_meetings(slot_id INTEGER PRIMARY KEY REFERENCES slots(id))');
- const get=()=>{const r=db.prepare('SELECT * FROM automatic_schedule_settings WHERE id=1').get();return {social:Boolean(r.social),meeting:Boolean(r.meeting),revision:r.revision}};
+ if(!db.prepare('PRAGMA table_info(automatic_schedule_settings)').all().some(c=>c.name==='meeting_rule'))db.exec('ALTER TABLE automatic_schedule_settings ADD COLUMN meeting_rule TEXT');
+ const get=()=>{const r=db.prepare('SELECT * FROM automatic_schedule_settings WHERE id=1').get();return {social:Boolean(r.social),meeting:Boolean(r.meeting),revision:r.revision,meeting_rule:r.meeting_rule?JSON.parse(r.meeting_rule):{...defaultMeetingRule}}};
  function save(p,{now=new Date(),queue=()=>{}}={}){
   const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})};
-  if(!p||Object.keys(p).some(k=>!['social','meeting','revision'].includes(k))||typeof p.social!=='boolean'||typeof p.meeting!=='boolean'||!Number.isInteger(p.revision))fail('Välj vilka automatiska pass som ska användas.');
+  if(!p||Object.keys(p).some(k=>!['social','meeting','revision','meeting_rule'].includes(k))||typeof p.social!=='boolean'||typeof p.meeting!=='boolean'||!Number.isInteger(p.revision))fail('Välj vilka automatiska pass som ska användas.');
+  let rule=p.meeting_rule;
+  if(rule){const validTime=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);if(typeof rule!=='object'||Array.isArray(rule)||Object.keys(rule).some(k=>!['title','start','end','note','weekday','week'].includes(k))||typeof rule.title!=='string'||!rule.title.trim()||rule.title.length>100||typeof rule.note!=='string'||rule.note.length>1000||!validTime(rule.start)||!validTime(rule.end)||rule.end<=rule.start||!Number.isInteger(rule.weekday)||rule.weekday<0||rule.weekday>6||!Number.isInteger(rule.week)||rule.week<1||rule.week>4)fail('Ange namn, beskrivning, giltig tid och vilken veckodag i månaden träffen ska ske.');rule={...rule,title:rule.title.trim(),note:rule.note.trim()};}
   db.exec('BEGIN IMMEDIATE');try{
    const old=get();if(old.revision!==p.revision)fail('Inställningen har ändrats. Öppna den igen.',409);
    if(old.social!==p.social){
@@ -67,9 +72,36 @@ export function createAutomaticScheduleSettings(db){
      db.prepare('UPDATE slots SET cancelled=1 WHERE id=?').run(s.id);db.prepare('INSERT OR IGNORE INTO suppressed_meetings VALUES(?)').run(s.id);queue(s,db.prepare('SELECT * FROM slots WHERE id=?').get(s.id));
     }
    }
+   if(rule&&JSON.stringify(rule)!==JSON.stringify(old.meeting_rule)){
+    for(const s of db.prepare('SELECT s.*,v.date anchor FROM slots s JOIN volunteer_meeting_origins v ON v.slot_id=s.id').all()){
+     if(s.cancelled||new Date(s.date+'T'+s.start)<=now)continue;
+     const date=meetingDate(s.anchor,rule);if(new Date(date+'T'+rule.start)<=now)fail('Det nya upplägget skulle flytta en kommande träff bakåt i tiden. Ändra det tillfället separat först.');
+     const conflict=db.prepare('SELECT 1 FROM bookings b JOIN bookings other ON other.user_id=b.user_id JOIN slots x ON x.id=other.slot_id WHERE b.slot_id=? AND other.slot_id<>? AND x.cancelled=0 AND x.date=? AND x.start<? AND x.end>? LIMIT 1').get(s.id,s.id,date,rule.end,rule.start);if(conflict)fail('En bokad deltagare har ett annat pass som överlappar den nya träfftiden. Ändra bokningen först.',409);
+     db.prepare('UPDATE slots SET date=?,start=?,end=?,title=?,note=? WHERE id=?').run(date,rule.start,rule.end,rule.title,rule.note,s.id);
+     if((date!==s.date||rule.start!==s.start||rule.end!==s.end)&&db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reminder_delivery'").get())db.prepare('DELETE FROM reminder_delivery WHERE booking_id IN (SELECT id FROM bookings WHERE slot_id=?)').run(s.id);
+     queue(s,db.prepare('SELECT * FROM slots WHERE id=?').get(s.id));
+    }
+    db.prepare('UPDATE automatic_schedule_settings SET meeting_rule=? WHERE id=1').run(JSON.stringify(rule));
+   }
    if(!old.meeting&&p.meeting)db.exec('DELETE FROM suppressed_meetings');
    db.prepare('UPDATE automatic_schedule_settings SET social=?,meeting=?,revision=revision+1 WHERE id=1').run(Number(p.social),Number(p.meeting));db.exec('COMMIT');return get();
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  return {get,save};
+}
+
+// Confirmed one-time time change. Keep occurrence IDs, participants and individually moved dates.
+export function migrateMeetingTime(db,{now=new Date(),queue=()=>{}}={}){
+ db.exec('CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)');const key='volunteer-meeting-1530-1630';if(db.prepare('SELECT 1 FROM migrations WHERE name=?').get(key))return;
+ db.exec('BEGIN IMMEDIATE');try{
+  const old=db.prepare('SELECT meeting_rule FROM automatic_schedule_settings WHERE id=1').get(),rule=old.meeting_rule?JSON.parse(old.meeting_rule):{...defaultMeetingRule};
+  rule.start='15:30';rule.end='16:30';db.prepare('UPDATE automatic_schedule_settings SET meeting_rule=?,revision=revision+1 WHERE id=1').run(JSON.stringify(rule));
+  for(const slot of db.prepare('SELECT s.* FROM slots s JOIN volunteer_meeting_origins v ON v.slot_id=s.id WHERE s.cancelled=0').all()){
+   if(new Date(slot.date+'T'+slot.start)<=now||slot.start==='15:30'&&slot.end==='16:30')continue;
+   db.prepare("UPDATE slots SET start='15:30',end='16:30' WHERE id=?").run(slot.id);
+   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reminder_delivery'").get())db.prepare('DELETE FROM reminder_delivery WHERE booking_id IN (SELECT id FROM bookings WHERE slot_id=?)').run(slot.id);
+   queue(slot,db.prepare('SELECT * FROM slots WHERE id=?').get(slot.id));
+  }
+  db.prepare('INSERT INTO migrations VALUES(?)').run(key);db.exec('COMMIT');
+ }catch(error){db.exec('ROLLBACK');throw error}
 }
