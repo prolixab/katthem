@@ -11,3 +11,5 @@ export function summarizeVolunteerStatus(rows){
  for(const row of rows){counts.total++;if(row.administrative){counts.administration++;continue;}counts.volunteers++;if(row.green)counts.green++;else if(row.introduction_completed)counts.intro_completed++;else counts.intro_pending++;}
  return counts;
 }
+
+export const manualParticipants=value=>typeof value==='string'?value.split(/[,;]/).map(name=>name.trim()).filter(Boolean):[];

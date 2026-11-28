@@ -106,3 +106,11 @@ test('Manuella namn visas på veckoschemats passkort för både admin och volont
  context.slot={...slot,cancelled:true};assert.doesNotMatch(vm.runInContext('scheduleSlot(slot,true)',context),/Manuellt:/);
  context.slot={...slot,manual_names:''};assert.doesNotMatch(vm.runInContext('scheduleSlot(slot,false)',context),/Manuellt:/);
 });
+
+test('Manuella personer räknas i bemanning men aldrig som gröna eller kontobokade',()=>{
+ const db=new DatabaseSync(':memory:');try{
+ db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT);CREATE TABLE slots(id INTEGER PRIMARY KEY,date TEXT,start TEXT,cancelled INTEGER,manual_names TEXT);CREATE TABLE bookings(id INTEGER PRIMARY KEY,user_id INTEGER,slot_id INTEGER);CREATE TABLE volunteer_meeting_origins(slot_id INTEGER);INSERT INTO users VALUES(1,'Elin','elin@example.se');INSERT INTO slots VALUES(10,'2030-01-01','08:00',0,'Anna, Erik;  Kim , '),(11,'2030-01-02','08:00',1,'Anna');INSERT INTO bookings VALUES(1,1,10)");
+ const result=scheduleData(db,{id:1,role:'volunteer'},new Set([1]));const active=result.slots.find(s=>s.id===10),cancelled=result.slots.find(s=>s.id===11);assert.equal(active.booked,4);assert.equal(active.booked_accounts,1);assert.equal(active.manual_count,3);assert.equal(active.green_booked,1);assert.equal(result.bookings.length,1);assert.equal(cancelled.manual_count,0);
+ db.exec('DELETE FROM bookings');const manualOnly=scheduleData(db,{id:1,role:'volunteer'},new Set([1])).slots.find(s=>s.id===10);assert.equal(manualOnly.booked,3);assert.equal(manualOnly.green_booked,0);
+ }finally{db.close()}
+});

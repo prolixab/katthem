@@ -20,7 +20,7 @@ import {createPasswordReset} from './password-reset.mjs';
 import {calendarEvent,calendarEvents} from './calendar.mjs';
 import http from 'node:http';
 import {createMembers} from './members.mjs';
-import { isAdmin,isSuperAdmin,isCoordinator,canManageBookings,canManageAccount,isGreen,summarizeVolunteerStatus } from './roles.mjs';
+import { isAdmin,isSuperAdmin,isCoordinator,canManageBookings,canManageAccount,isGreen,summarizeVolunteerStatus,manualParticipants } from './roles.mjs';
 import { upgradeDefaultShifts } from './schedule-upgrade.mjs';
 import { createEmailSettings, emailSettingsStore } from './email-settings.mjs';
 import { isInactive,createActivitySettings,createActivityFollowup } from './activity.mjs';
@@ -337,7 +337,7 @@ const server=http.createServer(async(req,res)=>{
   }
   return send({slots:slots.filter(slot=>!slot.cancelled&&slot.date>=range.start&&slot.date<=range.end).map(slot=>({
    id:slot.id,date:slot.date,start:slot.start,end:slot.end,title:slot.title,booked:slot.booked,minimum_staff:slot.minimum_staff,
-   green_booked:slot.green_booked,people:peopleBySlot.get(slot.id)||[]
+   manual_count:slot.manual_count,green_booked:slot.green_booked,people:[...(peopleBySlot.get(slot.id)||[]),...manualParticipants(slot.manual_names).map(name=>({name,green:false,manual:true}))]
   })),recommended_limit:bookingSettings.get().recommended_limit});
  }
  if(url.pathname==='/api/schedule'&&req.method==='GET'){
@@ -384,7 +384,7 @@ const server=http.createServer(async(req,res)=>{
  if(!db.prepare('SELECT id FROM users WHERE id=? AND active=1').get(uid))fail('Volontären är inte aktiv.');
  if(db.prepare('SELECT id FROM bookings WHERE user_id=? AND slot_id=?').get(uid,slot.id))fail('Passet är redan bokat.',409);
  agePolicy.assertBook(uid,slot);assertSharedOverlap(uid,slot,p.confirmOverlap===true);
- const bookedCount=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n;assertEventCapacity(slot,bookedCount);
+ const bookedCount=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n+manualParticipants(slot.manual_names).length;assertEventCapacity(slot,bookedCount);
  const recommendedLimit=bookingSettings.get().recommended_limit;
  if(slot.kind!=='event'&&bookedCount>=recommendedLimit&&p.confirmOverLimit!==true)fail('Det är redan minst '+recommendedLimit+' anmälda. Vill du boka ändå?',409,'RECOMMENDED_LIMIT');
  const overlaps=db.prepare('SELECT s.title,s.start,s.end FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE s.cancelled=0 AND b.user_id=? AND s.date=? AND s.start<? AND s.end>?').all(uid,slot.date,slot.end,slot.start);
@@ -432,8 +432,9 @@ const server=http.createServer(async(req,res)=>{
  if(!isAdmin(user))fail('Du saknar administratörsbehörighet.',403);
  if(/^\/api\/slots\/\d+\/manual-names$/.test(url.pathname)&&req.method==='PUT'){
   const id=Number(url.pathname.split('/')[3]),p=await body(req);if(!p||typeof p.names!=='string'||p.names.length>500||/[\r\n\0]/.test(p.names)||typeof p.previous!=='string'||Object.keys(p).some(k=>!['names','previous'].includes(k)))fail('Ange namn på en rad, högst 500 tecken.');
-  const slot=db.prepare('SELECT manual_names FROM slots WHERE id=?').get(id);if(!slot)fail('Passet finns inte.',404);
+  const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot)fail('Passet finns inte.',404);
   if(slot.manual_names!==p.previous)fail('Namnen har ändrats. Öppna passet igen innan du sparar.',409);
+  const accounts=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n;if(slot.kind==='event'&&slot.capacity>0&&accounts+manualParticipants(p.names).length>slot.capacity)fail('De manuella namnen ryms inte inom händelsens deltagartak.');
   db.prepare('UPDATE slots SET manual_names=? WHERE id=?').run(p.names.trim(),id);return send(snapshot(user));
  }
  if(url.pathname==='/api/volunteer-status'&&req.method==='GET')return send({users:volunteerStatusRows()});
@@ -594,7 +595,7 @@ const server=http.createServer(async(req,res)=>{
     if(rule.cancelled)fail('Passet 16–18 är inställt första söndagen i månaden på grund av öppet hus.');
     const conflicts=db.prepare('SELECT DISTINCT u.name,s.title,s.start,s.end FROM bookings current JOIN users u ON u.id=current.user_id JOIN bookings other ON other.user_id=current.user_id JOIN slots s ON s.id=other.slot_id WHERE current.slot_id=? AND other.slot_id<>? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>?').all(id,id,p.date,p.end,p.start);
     if(conflicts.length&&p.confirmOverlap!==true)fail('Den nya tiden överlappar andra bokningar:\n'+conflicts.map(c=>c.name+': '+c.title+' '+c.start+'–'+c.end).join('\n')+'\nVill du spara ändringen ändå?',409,'OVERLAPPING_BOOKING');
-    if(slot.kind==='event'){const staffing=eventStaffing(p,slot),booked=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n;if(staffing.capacity>0&&staffing.capacity<booked)fail('Deltagartaket får inte vara lägre än antalet befintliga bokningar.');db.prepare('UPDATE slots SET event_required=?,capacity=? WHERE id=?').run(staffing.required,staffing.capacity,id)}
+    if(slot.kind==='event'){const staffing=eventStaffing(p,slot),booked=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n+manualParticipants(slot.manual_names).length;if(staffing.capacity>0&&staffing.capacity<booked)fail('Deltagartaket får inte vara lägre än antalet befintliga bokningar.');db.prepare('UPDATE slots SET event_required=?,capacity=? WHERE id=?').run(staffing.required,staffing.capacity,id)}
     db.prepare('UPDATE slots SET date=?,start=?,end=?,title=?,note=?,extra_info=?,cancelled=0 WHERE id=?').run(p.date,p.start,p.end,p.title.trim(),p.note||'',(p.extra_info??slot.extra_info).trim(),id);
     if(slot.cancelled||p.date!==slot.date||p.start!==slot.start||p.end!==slot.end)db.prepare('DELETE FROM reminder_delivery WHERE booking_id IN (SELECT id FROM bookings WHERE slot_id=?)').run(id);
    }

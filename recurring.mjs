@@ -1,3 +1,4 @@
+import {manualParticipants} from './roles.mjs';
 import {createHash} from 'node:crypto';
 export function createRecurringBookings(db,{recommendedLimit=()=>5,extraOverlap=()=>false}={}){
  const fail=(message,status=400,code)=>{throw Object.assign(new Error(message),{status,code})};
@@ -16,7 +17,7 @@ export function createRecurringBookings(db,{recommendedLimit=()=>5,extraOverlap=
    const row={date,start:anchor.start,end:anchor.end,slot_id:slot?.id||null,status:!slot?'missing':slot.cancelled?'cancelled':'new',over_limit:false,overlap:false};
    if(row.status==='new'){
     if(db.prepare('SELECT id FROM bookings WHERE user_id=? AND slot_id=?').get(uid,slot.id))row.status='already';
-    else{row.over_limit=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n>=limit;row.overlap=Boolean(db.prepare('SELECT b.id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>? LIMIT 1').get(uid,date,slot.end,slot.start))||extraOverlap(uid,slot)}
+    else{row.over_limit=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n+manualParticipants(slot.manual_names).length>=limit;row.overlap=Boolean(db.prepare('SELECT b.id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>? LIMIT 1').get(uid,date,slot.end,slot.start))||extraOverlap(uid,slot)}
    }
    rows.push(row);
   }
