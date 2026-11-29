@@ -27,7 +27,7 @@ export function createMembers(db){
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  const list=()=>db.prepare('SELECT * FROM member_profiles ORDER BY name COLLATE NOCASE,id').all().map(m=>({...m,volunteer_bag:Boolean(m.volunteer_bag),animal_care_trained:Boolean(m.animal_care_trained)}));
- function save(id,p,{transaction=true}={}){
+ function save(id,p,{transaction=true,validateOnly=false}={}){
   const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
   if(!p||typeof p!=='object')fail('Kontrollera volontärsuppgifterna.');
   const limits={name:100,email:254,phone:100,status:30,board_role:30,board_title:100,responsibilities:2000,note:3000,birth_date:10,shelter:150,messenger_url:500,contact_focus:20},data={};
@@ -58,6 +58,7 @@ export function createMembers(db){
   }
   if(p.animal_care_trained!==undefined&&typeof p.animal_care_trained!=='boolean')fail('Välj om djurvårdsutbildningen är genomgången.');data.animal_care_trained=p.animal_care_trained===undefined?Number(previousDetails?.animal_care_trained||0):Number(p.animal_care_trained);
   if(p.volunteer_bag!==undefined&&typeof p.volunteer_bag!=='boolean')fail('Välj om volontärspåsen har delats ut.');data.volunteer_bag=p.volunteer_bag===undefined?Number(previousDetails?.volunteer_bag||0):Number(p.volunteer_bag);
+  if(validateOnly)return data;
   const fields=[...Object.keys(limits),'user_id','animal_care_trained','volunteer_bag'],values=fields.map(key=>data[key]);
   if(transaction)db.exec('BEGIN IMMEDIATE');try{
   if(data.user_id!==null)db.prepare('UPDATE users SET name=?,email=? WHERE id=?').run(data.name,data.email.toLowerCase(),data.user_id);

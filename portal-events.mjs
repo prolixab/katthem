@@ -2,6 +2,7 @@ import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
 import {displayNames} from './display.mjs';
 export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=()=>Date.now()}){
  db.exec(`CREATE TABLE IF NOT EXISTS shared_events(id INTEGER PRIMARY KEY,title TEXT NOT NULL,note TEXT NOT NULL,date TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,required INTEGER NOT NULL,capacity INTEGER NOT NULL DEFAULT 0,targets TEXT NOT NULL,organizers TEXT NOT NULL,goals TEXT NOT NULL DEFAULT '{}',cancelled INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS shared_event_bookings(event_id INTEGER NOT NULL REFERENCES shared_events(id),source TEXT NOT NULL,user_id INTEGER NOT NULL,home TEXT NOT NULL,PRIMARY KEY(event_id,source,user_id));`);
+ if(!db.prepare('PRAGMA table_info(shared_events)').all().some(c=>c.name==='extra_info'))db.exec("ALTER TABLE shared_events ADD COLUMN extra_info TEXT NOT NULL DEFAULT ''");
  const fail=(message,status=400,code)=>{throw Object.assign(Error(message),{status,code})};
  const read=id=>{const e=db.prepare('SELECT * FROM shared_events WHERE id=?').get(id);if(!e)fail('Händelsen finns inte.',404);return {...e,targets:JSON.parse(e.targets),organizers:JSON.parse(e.organizers),goals:JSON.parse(e.goals)}};
  const same=(a,b)=>a.source===b.source&&Number(a.user_id)===Number(b.user_id);
@@ -18,9 +19,10 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=
   if(!Array.isArray(p.organizers)||p.organizers.length>20||p.organizers.some(o=>!o||typeof o!=='object'||!p.targets.includes(o.source)||!Number.isInteger(o.user_id)||!active(o.source,o.user_id)))fail('Välj aktiva eventansvariga från deltagande katthem.');
   if(new Set(p.organizers.map(o=>o.source+':'+o.user_id)).size!==p.organizers.length)fail('Samma eventansvarig är vald flera gånger.');
   const goals=p.goals||{};if(typeof goals!=='object'||Array.isArray(goals)||Object.entries(goals).some(([h,n])=>!p.targets.includes(h)||!Number.isInteger(n)||n<0||n>500)||Object.values(goals).reduce((a,b)=>a+b,0)>required)fail('Fördelningen per hem får sammanlagt inte överstiga bemanningsbehovet.');
+  if(p.extra_info!==undefined&&(typeof p.extra_info!=='string'||p.extra_info.length>1000))fail('Extra information får vara högst 1 000 tecken.');
   return {...p,title:p.title.trim(),note:p.note.trim(),required,capacity,goals};
  }
- function save(p,id,input){
+ function save(p,id,input,convert){
   db.exec('BEGIN IMMEDIATE');try{
    const old=id?read(id):null;
    if(old&&!manages(p,old))fail('Du får bara hantera tilldelade event.',403);
@@ -33,14 +35,22 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=
     if(bookings.some(b=>!e.targets.includes(b.home)))fail('Avboka deltagare från hemmet innan det tas bort.');
     if(bookings.some(b=>hasOverlap(e,b,old.id))&&input.confirmOverlap!==true)fail('Den nya tiden överlappar deltagarnas andra bokningar. Bekräfta för att spara.',409,'OVERLAPPING_BOOKING');
     assertAdults(e,bookings);
-    db.prepare('UPDATE shared_events SET title=?,note=?,date=?,start=?,end=?,required=?,capacity=?,targets=?,organizers=?,goals=?,cancelled=0,revision=revision+1 WHERE id=?').run(e.title,e.note,e.date,e.start,e.end,e.required,e.capacity,JSON.stringify(e.targets),JSON.stringify(e.organizers),JSON.stringify(e.goals),id);
-   }else id=Number(db.prepare('INSERT INTO shared_events(title,note,date,start,end,required,capacity,targets,organizers,goals) VALUES(?,?,?,?,?,?,?,?,?,?)').run(e.title,e.note,e.date,e.start,e.end,e.required,e.capacity,JSON.stringify(e.targets),JSON.stringify(e.organizers),JSON.stringify(e.goals)).lastInsertRowid);
+    db.prepare('UPDATE shared_events SET title=?,note=?,extra_info=?,date=?,start=?,end=?,required=?,capacity=?,targets=?,organizers=?,goals=?,cancelled=0,revision=revision+1 WHERE id=?').run(e.title,e.note,e.extra_info?.trim()??old.extra_info,e.date,e.start,e.end,e.required,e.capacity,JSON.stringify(e.targets),JSON.stringify(e.organizers),JSON.stringify(e.goals),id);
+   }else{
+    const bookings=convert?convert.move():[];
+    if(e.capacity&&bookings.length>e.capacity)fail('Taket får inte vara lägre än antalet bokade.');
+    if(bookings.some(b=>hasOverlap(e,b,null,convert))&&input.confirmOverlap!==true)fail('Den nya tiden överlappar deltagarnas andra bokningar. Bekräfta för att spara.',409,'OVERLAPPING_BOOKING');
+    assertAdults(e,bookings);
+    id=Number(db.prepare('INSERT INTO shared_events(title,note,extra_info,date,start,end,required,capacity,targets,organizers,goals) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(e.title,e.note,e.extra_info?.trim()||'',e.date,e.start,e.end,e.required,e.capacity,JSON.stringify(e.targets),JSON.stringify(e.organizers),JSON.stringify(e.goals)).lastInsertRowid);
+    const insert=db.prepare('INSERT INTO shared_event_bookings VALUES(?,?,?,?)');
+    for(const booking of bookings)insert.run(id,booking.source,booking.user_id,booking.home);
+   }
    db.exec('COMMIT');return id;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function age(person,date){const birth=account(person.source,person.user_id)?.birth_date;if(!birth)return null;let n=Number(date.slice(0,4))-Number(birth.slice(0,4));if(date.slice(5)<birth.slice(5))n--;return n}
  function assertAdults(e,rows){if(rows.some(b=>age(b,e.date)!==null&&age(b,e.date)<18)&&!rows.some(b=>age(b,e.date)>=18))fail('En minderårig behöver en myndig deltagare på eventet.',409,'ADULT_REQUIRED')}
- function hasOverlap(e,person,exclude){return overlaps(person,e)||db.prepare('SELECT e.* FROM shared_event_bookings b JOIN shared_events e ON e.id=b.event_id WHERE b.source=? AND b.user_id=? AND e.cancelled=0 AND e.id<>? AND e.date=? AND e.start<? AND e.end>?').get(person.source,person.user_id,exclude||0,e.date,e.end,e.start)}
+ function hasOverlap(e,person,exclude,local){return overlaps(person,e,local)||db.prepare('SELECT e.* FROM shared_event_bookings b JOIN shared_events e ON e.id=b.event_id WHERE b.source=? AND b.user_id=? AND e.cancelled=0 AND e.id<>? AND e.date=? AND e.start<? AND e.end>?').get(person.source,person.user_id,exclude||0,e.date,e.end,e.start)}
  function book(p,id,fields={}){
   db.exec('BEGIN IMMEDIATE');try{
    const e=read(id);if(!sees(p,e))fail('Du saknar åtkomst till händelsen.',403);

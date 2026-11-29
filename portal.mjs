@@ -23,7 +23,7 @@ import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {mkdirSync,existsSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {randomBytes,scryptSync,createHmac} from 'node:crypto';
+import {randomBytes,scryptSync,createHmac,createHash} from 'node:crypto';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const primary='huskvarna';
 export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=process.env}={}){
@@ -70,8 +70,8 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  for(const h of houses())await worker(h.id);
  const portalNews=createPortalNews(registry,{shelter:house});
  const eventAccount=(source,id)=>{const w=workers.get(source);if(!w||registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(source,id)||registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(source,id))return null;return w.db.prepare('SELECT u.id,u.name,u.active,u.role,e.status,m.birth_date FROM users u LEFT JOIN engagements e ON e.user_id=u.id LEFT JOIN member_profiles m ON m.user_id=u.id WHERE u.id=?').get(id)};
- const sharedEvents=createPortalEvents(registry,{houses,account:eventAccount,access:(p,h)=>access(p,h),admin:(p,h)=>['admin','superadmin'].includes(access(p,h)),overlaps:(person,event)=>{
-  for(const [home,w] of workers){const id=home===person.source?person.user_id:registry.prepare('SELECT local_id FROM shadows WHERE source=? AND user_id=? AND target=?').get(person.source,person.user_id,home)?.local_id;if(id&&w.db.prepare('SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>?').get(id,event.date,event.end,event.start))return true;}return false;
+ const sharedEvents=createPortalEvents(registry,{houses,account:eventAccount,access:(p,h)=>access(p,h),admin:(p,h)=>['admin','superadmin'].includes(access(p,h)),overlaps:(person,event,local)=>{
+  for(const [home,w] of workers){const id=home===person.source?person.user_id:registry.prepare('SELECT local_id FROM shadows WHERE source=? AND user_id=? AND target=?').get(person.source,person.user_id,home)?.local_id;if(id&&w.db.prepare('SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>? AND s.id<>?').get(id,event.date,event.end,event.start,home===local?.home?local.id:-1))return true;}return false;
  }});
  function eventOptions(p){const homes=houses().filter(h=>p.global||['admin','superadmin'].includes(access(p,h.id))),people=[];for(const h of homes)for(const u of workers.get(h.id).db.prepare('SELECT id FROM users WHERE active=1 ORDER BY name').all()){const account=eventAccount(h.id,u.id);if(account?.status==='active')people.push({source:h.id,user_id:u.id,name:account.name,home_name:h.name});}return {homes,people};}
  const transfers=createVolunteerTransfers(registry,{shelter:house,dbPath:id=>path.join(folder(id),'katthem.sqlite')});
@@ -167,6 +167,23 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  const tickets=createPresenceTickets({secret,validBinding:displays.validBinding}),presenceGrants=createPresenceGrants({tickets,validBinding:displays.validBinding});
  const deviceCookieName=home=>(env.NODE_ENV==='production'?'__Host-':'')+'display_device_'+home;
  const deviceToken=(req,home)=>(req.headers.cookie||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(deviceCookieName(home)+'='))?.slice(deviceCookieName(home).length+1);
+ const compactLink=(origin,pathname,key)=>{
+  const link=new URL(pathname,origin);
+  link.hash=Buffer.from(key,'hex').toString('base64url');
+  return link.href;
+ };
+ function linkKey(value){
+  if(typeof value!=='string')return null;
+  if(/^[a-f0-9]{64}$/.test(value))return value;
+  if(!/^[A-Za-z0-9_-]{43}$/.test(value))return null;
+  const bytes=Buffer.from(value,'base64url');
+  return bytes.toString('base64url')===value?bytes.toString('hex'):null;
+ }
+ function displayCredentials(req,url){
+  const key=linkKey(req.headers['x-display-key']);
+  const home=url.searchParams.get('shelter')||(key?registry.prepare('SELECT home FROM schedule_displays WHERE key_hash=?').get(createHash('sha256').update(key).digest('hex'))?.home:null);
+  return {home,key};
+ }
  const deviceConfig=(req,home,key)=>displays.authorizeDevice(home,key,deviceToken(req,home));
  async function grantStatus(p,home){const w=await worker(home),config=w.db.prepare('SELECT enabled,revision FROM presence_settings WHERE id=1').get();return presenceGrants.expires(p.token,home,config)}
  function limitRate(key,max){let value=rates.get(key);if(!value||value.until<Date.now()){value={count:0,until:Date.now()+60000};rates.set(key,value)}if(++value.count>max)fail('För många försök. Vänta en minut.',429)}
@@ -185,31 +202,32 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    const origin=env.APP_URL?new URL(env.APP_URL).origin:'http://'+req.headers.host;
    if(write&&req.headers.origin&&req.headers.origin!==origin)fail('Begäran blockerades.',403);
    if(write&&['/api/login','/api/password-reset/request','/api/password-reset/confirm'].includes(url.pathname)){const family=url.pathname==='/api/login'?'login':'reset',key=family+':'+req.socket.remoteAddress;let rate=rates.get(key);if(!rate||rate.until<Date.now()){rate={count:0,until:Date.now()+60000};rates.set(key,rate)}if(++rate.count>(family==='login'?15:10))fail('För många försök. Vänta en minut.',429)}
-   const registrationFiles={'/registrera':'registration.html','/registration.js':'registration.js'};
+   const registrationFiles={'/r':'registration.html','/registrera':'registration.html','/registration.js':'registration.js'};
    if(Object.hasOwn(registrationFiles,url.pathname)){
     if(req.method!=='GET')fail('Metoden stöds inte.',405);const file=registrationFiles[url.pathname];res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});return res.end(readFileSync(path.join(root,'public',file)));
    }
    if(url.pathname==='/api/registration'){
     if(!['GET','POST'].includes(req.method))fail('Metoden stöds inte.',405);
-    const home=url.searchParams.get('shelter'),key=req.headers['x-registration-key'],link=registry.prepare('SELECT * FROM registration_links WHERE home=? AND enabled=1').get(home||'');
-    if(!house(home)||!link||typeof key!=='string'||key!==link.token)fail('Registreringslänken är stängd eller ogiltig. Be katthemmet om en ny länk.',403);
+    const selected=url.searchParams.get('shelter'),key=linkKey(req.headers['x-registration-key']);
+    const link=key?registry.prepare('SELECT home FROM registration_links WHERE token=? AND enabled=1').get(key):null,home=link?.home;
+    if(!home||!house(home)||(selected&&selected!==home))fail('Registreringslänken är stängd eller ogiltig. Be katthemmet om en ny länk.',403);
     limitRate('registration:'+req.socket.remoteAddress,req.method==='POST'?10:60);
     if(req.method==='GET')return send({shelter:house(home).name});
     const fields=json(await bytes(req)),w=await worker(home),response=await fetch(w.address+'/api/_registration',{method:'POST',headers:{'x-portal-secret':secret,'x-registration-proof':secret,'content-type':'application/json'},body:JSON.stringify(fields)}),result=await response.json();return send(result,response.status);
    }
    if(url.pathname.startsWith('/api/_registration'))fail('Funktionen finns inte.',404);
-   const displayFiles={'/visning':'display.html','/display.js':'display.js','/display.css':'display.css'};
+   const displayFiles={'/s':'display.html','/visning':'display.html','/display.js':'display.js','/display.css':'display.css'};
    if(Object.hasOwn(displayFiles,url.pathname)){
     if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const file=displayFiles[url.pathname];
     res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});return res.end(readFileSync(path.join(root,'public',file)));
    }
    if(url.pathname==='/api/display/enroll'){
-    if(req.method!=='POST')fail('Metoden stöds inte.',405);const home=url.searchParams.get('shelter'),key=req.headers['x-display-key'];if(!house(home))fail('Katthemmet finns inte.',404);limitRate('device-enroll:'+req.socket.remoteAddress,20);const fields=json(await bytes(req));if(!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).length)fail('Registreringen tar inga extra uppgifter.');const {token,...result}=displays.enroll(home,key,deviceToken(req,home));if(token)res.setHeader('Set-Cookie',deviceCookieName(home)+'='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000'+(env.NODE_ENV==='production'?'; Secure':''));return send(result);
+    if(req.method!=='POST')fail('Metoden stöds inte.',405);const {home,key}=displayCredentials(req,url);if(!house(home))fail('Katthemmet finns inte.',404);limitRate('device-enroll:'+req.socket.remoteAddress,20);const fields=json(await bytes(req));if(!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).length)fail('Registreringen tar inga extra uppgifter.');const {token,...result}=displays.enroll(home,key,deviceToken(req,home));if(token)res.setHeader('Set-Cookie',deviceCookieName(home)+'='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000'+(env.NODE_ENV==='production'?'; Secure':''));return send(result);
    }
    if(url.pathname==='/api/_screen/booked')fail('Funktionen finns inte.',404);
    if(url.pathname==='/api/display/confirm'){
     if(req.method!=='POST')fail('Metoden stöds inte.',405);
-    const home=url.searchParams.get('shelter'),key=req.headers['x-display-key'],config=deviceConfig(req,home,key);
+    const {home,key}=displayCredentials(req,url),config=deviceConfig(req,home,key);
     if(!config.allow_checkin)fail('Bekräftelse från skärmen är inte aktiverad.',403);
     const w=await worker(home);if(!w.db.prepare('SELECT enabled FROM presence_settings WHERE id=1').get()?.enabled)fail('Närvarobekräftelsen är avstängd.',403);
     let rate=rates.get('display:'+home);if(!rate||rate.until<Date.now()){rate={count:0,until:Date.now()+60000};rates.set('display:'+home,rate)}if(++rate.count>120)fail('Många bekräftelser just nu. Försök igen om en minut.',429);const fields=json(await bytes(req));if(!fields||Object.keys(fields).some(k=>k!=='choice')||typeof fields.choice!=='string'||! /^[a-f0-9]{64}$/.test(fields.choice))fail('Välj ditt namn och pass i dagens lista.');
@@ -217,15 +235,15 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const result=await fetch(w.address+'/api/_screen/booked',{method:'POST',headers:{'x-portal-secret':secret,'content-type':'application/json'},body:JSON.stringify({booking_id:chosen.booking_id})}),response=await result.json();return send(response,result.status);
    }
    if(url.pathname==='/api/display'){
-    if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const home=url.searchParams.get('shelter'),config=displays.authorizeRead(home,req.headers['x-display-key'],deviceToken(req,home));if(!house(home))fail('Visningslänken är ogiltig eller återkallad.',404);
-    res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');const w=await worker(home),data=displaySchedule(w.db,{name:house(home).name,...config,...(config.allow_checkin?{slotKey:(id,day)=>displayPassKey(home,req.headers['x-display-key'],day,id)}:{})});for(const event of sharedEvents.list({source:home,user_id:-1,user:{role:'volunteer'},global:false},home)){const day=data.days.find(d=>d.date===event.date);if(day)day.slots.push({title:event.title,start:event.start,end:event.end,cancelled:!!event.cancelled,booked:event.cancelled?0:event.booked,minimum_staff:event.minimum_staff,shared_event:true,...(config.show_names?{names:event.cancelled?[]:event.names}:{})});}for(const day of data.days)day.slots.sort((a,b)=>a.start.localeCompare(b.start));data.presence=null;data.security_enabled=config.security_enabled;data.device_registered=Boolean(config.device_hash);
+    if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const {home,key}=displayCredentials(req,url),config=displays.authorizeRead(home,key,deviceToken(req,home));if(!house(home))fail('Visningslänken är ogiltig eller återkallad.',404);
+    res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');const w=await worker(home),data=displaySchedule(w.db,{name:house(home).name,...config,...(config.allow_checkin?{slotKey:(id,day)=>displayPassKey(home,key,day,id)}:{})});for(const event of sharedEvents.list({source:home,user_id:-1,user:{role:'volunteer'},global:false},home)){const day=data.days.find(d=>d.date===event.date);if(day)day.slots.push({title:event.title,start:event.start,end:event.end,cancelled:!!event.cancelled,booked:event.cancelled?0:event.booked,minimum_staff:event.minimum_staff,shared_event:true,...(config.show_names?{names:event.cancelled?[]:event.names}:{})});}for(const day of data.days)day.slots.sort((a,b)=>a.start.localeCompare(b.start));data.presence=null;data.security_enabled=config.security_enabled;data.device_registered=Boolean(config.device_hash);
     const branding=readBranding(w.db);
     if(url.searchParams.get('profile')!==String(branding.revision)){
      const {primary,background,text,accent,logo,revision}=branding;
      data.branding={primary,background,text,accent,logo,revision,on_primary:contrast(primary,'#ffffff')>=4.5?'#ffffff':'#000000'};
     }
     const module=w.db.prepare('SELECT enabled,revision FROM presence_settings WHERE id=1').get();
-    if(module?.enabled&&config.device_hash){const ticket=tickets.issue(home,config.device_hash,config.device_revision,module.revision),link=new URL('/',origin);link.searchParams.set('shelter',home);link.hash='narvaro/'+ticket.token;const cacheKey=home+':'+ticket.token;for(const [id,value] of displayQrCache)if(value.expires_at<=Date.now())displayQrCache.delete(id);let cached=displayQrCache.get(cacheKey);if(!cached){const {default:QR}=await import('qrcode');cached={png:await QR.toDataURL(link.href,{width:384,margin:4,errorCorrectionLevel:'M'}),expires_at:ticket.expires_at};displayQrCache.set(cacheKey,cached)}data.presence={link:link.href,png:cached.png,expires_at:ticket.expires_at,remaining_ms:Math.max(0,ticket.expires_at-Date.now())};if(config.allow_checkin)data.checkin={day:data.today,options:displayChoices(w.db,home,req.headers['x-display-key']).map(({booking_id,...option})=>option)};}
+    if(module?.enabled&&config.device_hash){const ticket=tickets.issue(home,config.device_hash,config.device_revision,module.revision),link=new URL('/',origin);link.searchParams.set('shelter',home);link.hash='narvaro/'+ticket.token;const cacheKey=home+':'+ticket.token;for(const [id,value] of displayQrCache)if(value.expires_at<=Date.now())displayQrCache.delete(id);let cached=displayQrCache.get(cacheKey);if(!cached){const {default:QR}=await import('qrcode');cached={png:await QR.toDataURL(link.href,{width:384,margin:4,errorCorrectionLevel:'M'}),expires_at:ticket.expires_at};displayQrCache.set(cacheKey,cached)}data.presence={link:link.href,png:cached.png,expires_at:ticket.expires_at,remaining_ms:Math.max(0,ticket.expires_at-Date.now())};if(config.allow_checkin)data.checkin={day:data.today,options:displayChoices(w.db,home,key).map(({booking_id,...option})=>option)};}
     data.schedule_revision=createHmac('sha256',secret).update(JSON.stringify([home,data.today,data.show_names,data.days])).digest('hex');
     if(url.searchParams.get('schedule_revision')===data.schedule_revision)delete data.days;
     return send(data);
@@ -241,7 +259,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     if(req.method==='POST'){registry.prepare('INSERT INTO registration_links(home,token,enabled) VALUES(?,?,1) ON CONFLICT(home) DO UPDATE SET token=excluded.token,enabled=1').run(target,randomBytes(32).toString('hex'));}
     if(req.method==='DELETE'){registry.prepare('UPDATE registration_links SET enabled=0 WHERE home=?').run(target);return send({enabled:false});}
     const row=registry.prepare('SELECT * FROM registration_links WHERE home=? AND enabled=1').get(target);if(!row)return send({enabled:false});
-    const link=new URL('/registrera',origin);link.searchParams.set('shelter',target);link.hash=row.token;const {default:QR}=await import('qrcode');return send({enabled:true,url:link.href,png:await QR.toDataURL(link.href,{width:384,margin:4,errorCorrectionLevel:'M'}),shelter:house(target).name});
+    const link=compactLink(origin,'/r',row.token);const {default:QR}=await import('qrcode');return send({enabled:true,url:link,png:await QR.toDataURL(link,{width:384,margin:4,errorCorrectionLevel:'M'}),shelter:house(target).name});
    }
    if(p&&requiresPasswordChange(p.user)&&url.pathname.startsWith('/api/')){
     if(url.pathname==='/api/state'&&req.method==='GET')return send({password_change_required:true,user:{id:p.user.id,name:p.user.name,email:p.user.email,role:p.user.role,must_change_password:true},branding:createBranding((await worker(p.source)).db).get()});
@@ -258,6 +276,26 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     if(!p)fail('Logga in för att fortsätta.',401);
     const match=url.pathname.match(/^\/api\/portal\/events(?:\/(\d+)(?:\/(bookings|cancel|people))?)?$/);if(!match)fail('Funktionen finns inte.',404);const id=Number(match[1]),action=match[2],fields=payload?json(payload):{};
     if(!id&&req.method==='GET')return send({events:sharedEvents.list(p),options:eventOptions(p)});
+    if(!id&&req.method==='POST'&&fields.local_event_id!==undefined){
+     if(!house(target)||!['admin','superadmin'].includes(access(p,target)))fail('Du behöver adminbehörighet i händelsens katthem.',403);
+     const localId=fields.local_event_id;
+     if(!Number.isSafeInteger(localId)||localId<1||!Array.isArray(fields.targets)||fields.targets.length<2||!fields.targets.includes(target))fail('Välj händelsens katthem och minst ett annat katthem.');
+     const w=await worker(target);
+     registry.prepare('ATTACH DATABASE ? AS event_origin').run(w.db.location());
+     try{
+      const converted=sharedEvents.save(p,null,fields,{home:target,id:localId,move(){
+       const slot=registry.prepare("SELECT kind,date,start,manual_names FROM event_origin.slots WHERE id=?").get(localId);
+       if(slot?.kind!=='event'||new Date(slot.date+'T'+slot.start)<=new Date())fail('Den lokala händelsen har ändrats, tagits bort eller börjat. Öppna händelsen igen.',409);
+       if(slot.manual_names?.trim())fail('Händelsen har manuella deltagarnamn. Hantera namnen under Hantera pass innan händelsen görs gemensam.',409);
+       const bookings=registry.prepare('SELECT b.user_id,COALESCE(sh.source,?) source,COALESCE(sh.user_id,b.user_id) canonical_id FROM event_origin.bookings b LEFT JOIN shadows sh ON sh.target=? AND sh.local_id=b.user_id WHERE b.slot_id=?').all(target,target,localId);
+       registry.prepare('DELETE FROM event_origin.bookings WHERE slot_id=?').run(localId);
+       // Reserve the old ID so an open local editor cannot target a later event.
+       registry.prepare("UPDATE event_origin.slots SET kind='converted_event',cancelled=1,title='',note='',extra_info='' WHERE id=?").run(localId);
+       return bookings.map(row=>({source:row.source,user_id:row.canonical_id,home:target}));
+      }});
+      return send({id:converted});
+     }finally{registry.exec('DETACH DATABASE event_origin')}
+    }
     if(!id&&req.method==='POST')return send({id:sharedEvents.save(p,null,fields)});
     if(action==='people'&&req.method==='GET'){const event=sharedEvents.detail(p,id);if(!event.can_manage)fail('Du saknar eventansvar.',403);const people=[];for(const h of houses().filter(h=>event.targets.includes(h.id)))for(const row of workers.get(h.id).db.prepare('SELECT id FROM users WHERE active=1 ORDER BY name').all()){const u=eventAccount(h.id,row.id);if(u?.status==='active')people.push({source:h.id,user_id:row.id,name:u.name,home_name:h.name});}return send({people});}
     if(id&&!action&&req.method==='GET')return send(sharedEvents.detail(p,id));
@@ -292,7 +330,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     if(req.method==='GET')return send(displays.status(target));
     if(!['POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);
     const result=displays.configure(target,json(payload),req.method==='POST');audit.record({home:target,actor:p,action:req.method==='POST'?'display.created':'display.revoked',details:{show_names:result.show_names,allow_checkin:result.allow_checkin}});
-    const {key,...status}=result;if(!key)return send(status);const link=new URL('/visning',origin);link.searchParams.set('shelter',target);link.hash=key;return send({...status,link:link.href});
+    const {key,...status}=result;if(!key)return send(status);return send({...status,link:compactLink(origin,'/s',key)});
    }
    if(url.pathname==='/api/branding'&&req.method==='GET'){target=requested||p?.selected||primary;if(!house(target))fail('Katthemmet finns inte.',404);return send(createBranding((await worker(target)).db).get())}
    if(url.pathname==='/api/portal'&&req.method==='GET')return send(publicList());

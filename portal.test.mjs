@@ -7,9 +7,9 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {scryptSync} from 'node:crypto';
+import {randomBytes,scryptSync} from 'node:crypto';
 import {createPortal} from './portal.mjs';
-const password='PortalTest12345',hash='test-salt:'+scryptSync(password,'test-salt',64).toString('hex');
+const password=randomBytes(12).toString('hex'),hash='test-salt:'+scryptSync(password,'test-salt',64).toString('hex');
 test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender och återkallande', {timeout:180000},async t=>{
  const dir=mkdtempSync(path.join(tmpdir(),'katthem-portal-'));let portal;
  const initial=new DatabaseSync(path.join(dir,'katthem.sqlite'));initial.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'volunteer',active INTEGER NOT NULL DEFAULT 1)");for(const [id,name,email,role] of [[1,'Superadmin','boss@example.se','superadmin'],[2,'Styrelse A','board@example.se','admin'],[3,'Volontär A','vol@example.se','volunteer']])initial.prepare('INSERT INTO users VALUES(?,?,?,?,?,1)').run(id,name,email,hash,role);initial.close();
@@ -47,11 +47,13 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   assert.equal((await call('portal/display','GET',null,vol.cookie)).status,403);
   assert.equal((await call('portal/display','POST',{revision:0,show_names:false},board.cookie,b)).status,403);
   const displayMade=await call('portal/display','POST',{revision:0,show_names:false},board.cookie);assert.equal(displayMade.status,200);const displayData=await displayMade.json(),displayLink=new URL(displayData.link),displayKey=displayLink.hash.slice(1);
-  assert.equal(displayLink.pathname,'/visning');assert.equal(displayLink.searchParams.get('shelter'),'huskvarna');assert.ok(!displayLink.search.includes(displayKey));
+  assert.equal(displayLink.pathname,'/s');assert.equal(displayLink.search,'');assert.equal(displayKey.length,43);
   let displayCookie='';
   async function approveDevice(key,home='huskvarna'){const request=await fetch(base+'/api/display/enroll?shelter='+home,{method:'POST',headers:{'X-Display-Key':key,'content-type':'application/json',cookie:displayCookie},body:'{}'});assert.equal(request.status,200);const cookie=request.headers.get('set-cookie');if(cookie){assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);displayCookie=cookie.split(';')[0]}const device=await request.json();assert.equal(device.token,undefined);if(!device.approved){const config=await(await call('portal/display','GET',null,sa.cookie,home)).json();const payload={revision:config.revision,device_revision:config.device_revision,pairing_code:device.pairing_code};assert.equal((await call('portal/display/device','POST',payload,board.cookie,home)).status,403);assert.equal((await call('portal/display/device','POST',payload,sa.cookie,home)).status,200)}return device}
   const displayGet=(home='huskvarna',method='GET',key=displayKey)=>fetch(base+'/api/display?shelter='+home,{method,headers:{'X-Display-Key':key,cookie:displayCookie}});
-  const publicBefore=await displayGet();assert.equal(publicBefore.status,200);assert.equal((await publicBefore.json()).device_registered,false);
+  const publicBefore=await displayGet('');assert.equal(publicBefore.status,200);assert.equal((await publicBefore.json()).device_registered,false);
+  assert.equal((await displayGet('huskvarna','GET',Buffer.from(displayKey,'base64url').toString('hex'))).status,200);
+  assert.equal((await fetch(base+'/s')).status,200);
   for(const asset of ['/app.js','/style.css']){
    const file=await fetch(base+asset);
    assert.equal(file.status,200);
@@ -323,7 +325,7 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   assert.equal((await shared('presence',{enabled:false},await sharedRevisions('presence'))).status,200);
   for(const home of ['huskvarna',b])assert.equal((await(await call('state','GET',null,sa.cookie,home)).json()).modules.presence.enabled,false);
 
-  const mail={gmail_address:'shared@gmail.com',app_password:'abcdefghijklmnop',app_url:base,enabled:true,csv_enabled:true,csv_interval:'monthly'};
+  const mail={gmail_address:'shared@gmail.com',app_password:randomBytes(8).toString('hex'),app_url:base,enabled:true,csv_enabled:true,csv_interval:'monthly'};
   const mailRevisions=await sharedRevisions('email');
   assert.equal((await shared('email',mail,{...mailRevisions,[b]:999})).status,409);
   assert.deepEqual(await sharedRevisions('email'),mailRevisions);

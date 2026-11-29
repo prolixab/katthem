@@ -11,9 +11,9 @@ import {createPortal} from './portal.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {scryptSync} from 'node:crypto';
+import {randomBytes,scryptSync} from 'node:crypto';
 test('Gemensamma event via portalen: båda hemmen ser samma bokningar, eventansvar ger ingen adminroll', {timeout:60000},async()=>{
- const dir=mkdtempSync(path.join(tmpdir(),'shared-events-')),password='EventTest12345',hash='salt:'+scryptSync(password,'salt',64).toString('hex'),seed=new DatabaseSync(path.join(dir,'katthem.sqlite'));seed.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT,active INTEGER DEFAULT 1)");for(const [id,name,role] of [[1,'SA','superadmin'],[2,'Eventansvarig','volunteer']])seed.prepare('INSERT INTO users VALUES(?,?,?,?,?,1)').run(id,name,'user'+id+'@test.local',hash,role);seed.close();let portal;
+ const dir=mkdtempSync(path.join(tmpdir(),'shared-events-')),password=randomBytes(12).toString('hex'),hash='salt:'+scryptSync(password,'salt',64).toString('hex'),seed=new DatabaseSync(path.join(dir,'katthem.sqlite'));seed.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT,active INTEGER DEFAULT 1)");for(const [id,name,role] of [[1,'SA','superadmin'],[2,'Eventansvarig','volunteer']])seed.prepare('INSERT INTO users VALUES(?,?,?,?,?,1)').run(id,name,'user'+id+'@test.local',hash,role);seed.close();let portal;
  try{portal=await createPortal({dataDir:dir,port:0,env:{...process.env,NODE_ENV:'test',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});const base='http://127.0.0.1:'+portal.server.address().port;
  const call=(route,method='GET',body,cookie,home)=>fetch(base+'/api/'+route,{method,headers:{...(cookie?{cookie}:{}),...(home?{'X-Katthem':home}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
  const login=async(email,home='huskvarna')=>{const response=await call('login','POST',{email,password,portal_shelter:home});assert.equal(response.status,200);const cookie=response.headers.get('set-cookie').split(';')[0],data=await response.json();if(data.password_change_required)assert.equal((await call('password','POST',{current:password,password:password+'New'},cookie)).status,200);return cookie};
@@ -34,6 +34,24 @@ test('Gemensamma event via portalen: båda hemmen ser samma bokningar, eventansv
  assert.equal((await(await call('portal/my-bookings','GET',null,vol)).json()).bookings.filter(e=>e.id==='shared-'+id).length,1);
  assert.equal((await call('portal/events/'+id+'/bookings','DELETE',{person:{source:b,user_id:personB.id}},vol)).status,200);
  const second=(await(await call('portal/events','POST',{...fields,organizers:[]},sa)).json()).id;assert.equal((await call('portal/events/'+second,'PUT',{...fields,revision:0},vol)).status,403);
+ const convert={...fields,title:'Lokalt till gemensamt',date:'2099-02-03',extra_info:'Ta med en mössa'};
+ const localEvent=await call('slots','POST',{...convert,kind:'event'},sa);
+ assert.equal(localEvent.status,200);const localEventId=(await localEvent.json()).slots.find(s=>s.title===convert.title).id;
+ assert.equal((await call('bookings','POST',{slotId:localEventId,userId:2},sa)).status,200);
+ const input={...convert,local_event_id:localEventId};
+ assert.equal((await call('portal/events','POST',input,vol)).status,403);
+ assert.equal((await call('portal/events','POST',{...input,targets:[b],goals:{}},sa)).status,400);
+ const converted=await call('portal/events','POST',input,sa);
+ assert.equal(converted.status,200,await converted.clone().text());const convertedId=(await converted.json()).id;
+ const convertedHome=await(await call('state','GET',null,vol)).json();
+ assert.ok(!convertedHome.slots.some(s=>s.id===localEventId));
+ assert.equal(convertedHome.slots.find(s=>s.event_id===convertedId).mine,1);
+ const otherHome=await(await call('state','GET',null,bc,b)).json();
+ assert.equal(otherHome.slots.find(s=>s.event_id===convertedId).extra_info,convert.extra_info);
+ assert.equal(otherHome.slots.find(s=>s.event_id===convertedId).booked,1);
+ assert.equal((await call('portal/events','POST',input,sa)).status,409);
+ assert.equal((await call('slots/'+localEventId,'PATCH',convert,sa)).status,404);
+ assert.equal((await call('portal/events/'+convertedId+'/bookings','DELETE',{person:{source:'huskvarna',user_id:2}},sa)).status,200);
 
  // Event and meeting activity is credited exactly once, without granting work experience.
  const registry=new DatabaseSync(path.join(dir,'shelters.sqlite')),local=new DatabaseSync(path.join(dir,'katthem.sqlite'));

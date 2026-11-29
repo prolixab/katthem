@@ -1,4 +1,4 @@
-import {registerVolunteer} from './registration.mjs';
+import {createVolunteerRegistration} from './registration.mjs';
 import {sharedEventStats} from './shared-event-stats.mjs';
 import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
 import {createAgePolicy} from './age-policy.mjs';
@@ -153,6 +153,7 @@ function assertPortalIntroduction(uid,options={}){engagements.assertBook(uid,opt
 const notifications=createNotifications(db,emailSettings);
 migrateMeetingTime(db,{queue:notifications.queue});
 const passwordReset=createPasswordReset(db,emailSettings,hash,{verifyPassword:verify,shelterId:process.env.PORTAL_SHELTER_ID});
+const volunteerRegistration=createVolunteerRegistration(db,{members,configured:()=>emailSettings.status().configured,passwordHash:()=>hash(temporaryPassword()),enqueueWelcome:passwordReset.enqueueWelcome,shelterName:currentShelterName});
 db.exec("CREATE TABLE IF NOT EXISTS volunteer_info(id INTEGER PRIMARY KEY CHECK(id=1),location TEXT NOT NULL DEFAULT '',access TEXT NOT NULL DEFAULT '',introduction TEXT NOT NULL DEFAULT '',routines TEXT NOT NULL DEFAULT ''); INSERT OR IGNORE INTO volunteer_info(id) VALUES(1)");
 // Apply the confirmed address once; future admin edits remain intact.
 if(!db.prepare('SELECT name FROM migrations WHERE name=?').get('shelter-address-thulevagen-2-v1')){
@@ -302,7 +303,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/api/_registration'&&req.method==='POST'){
   if(!process.env.GATEWAY_SECRET||req.headers['x-registration-proof']!==process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);
-  const result=registerVolunteer(db,await body(req),{members,configured:()=>emailSettings.status().configured,passwordHash:()=>hash(temporaryPassword()),enqueueWelcome:passwordReset.enqueueWelcome,shelterName:currentShelterName});void passwordReset.runWelcome().catch(()=>{});return send(result);
+  return send(volunteerRegistration.submit(await body(req)));
  }
  if(url.pathname==='/api/branding'&&req.method==='GET')return send(branding.get());
  if(url.pathname==='/healthz'&&req.method==='GET'){db.prepare('SELECT 1').get();return send({ok:true})}
@@ -440,7 +441,7 @@ const server=http.createServer(async(req,res)=>{
  if(!isAdmin(user))fail('Du saknar administratörsbehörighet.',403);
  if(/^\/api\/slots\/\d+\/manual-names$/.test(url.pathname)&&req.method==='PUT'){
   const id=Number(url.pathname.split('/')[3]),p=await body(req);if(!p||typeof p.names!=='string'||p.names.length>500||/[\r\n\0]/.test(p.names)||typeof p.previous!=='string'||Object.keys(p).some(k=>!['names','previous'].includes(k)))fail('Ange namn på en rad, högst 500 tecken.');
-  const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot)fail('Passet finns inte.',404);
+  const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
   if(slot.manual_names!==p.previous)fail('Namnen har ändrats. Öppna passet igen innan du sparar.',409);
   const accounts=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n;if(slot.kind==='event'&&slot.capacity>0&&accounts+manualParticipants(p.names).length>slot.capacity)fail('De manuella namnen ryms inte inom händelsens deltagartak.');
   db.prepare('UPDATE slots SET manual_names=? WHERE id=?').run(p.names.trim(),id);return send(snapshot(user));
@@ -514,6 +515,14 @@ const server=http.createServer(async(req,res)=>{
   db.prepare('UPDATE volunteer_info SET location=? WHERE id=1').run(...fields.map(k=>p[k].trim()));return send(snapshot(user));
  }
  if(url.pathname.startsWith('/api/email-settings')&&!isSuperAdmin(user))fail('Endast superadmin får hantera e-postinställningar.',403);
+ if(url.pathname==='/api/registration-requests'&&req.method==='GET')return send({requests:volunteerRegistration.list()});
+ if(/^\/api\/registration-requests\/[a-f0-9-]+$/.test(url.pathname)&&['POST','DELETE'].includes(req.method)){
+  const id=url.pathname.split('/').pop();
+  if(req.method==='DELETE')return send(volunteerRegistration.remove(id));
+  const result=volunteerRegistration.approve(id);
+  void passwordReset.runWelcome().catch(()=>{});
+  return send(result);
+ }
  if(url.pathname==='/api/bulk-mail'&&req.method==='GET')return send({recipients:bulkMailRecipients(),configured:emailSettings.status().configured});
  if(url.pathname==='/api/bulk-mail'&&req.method==='POST'){
   const result=bulkMail.enqueue(await body(req,350000));
@@ -599,7 +608,7 @@ const server=http.createServer(async(req,res)=>{
  if(/^\/api\/slots\/\d+$/.test(url.pathname)&&['PATCH','DELETE'].includes(req.method)){
   const id=Number(url.pathname.split('/').pop()),p=req.method==='DELETE'?{cancelled:true}:await body(req);
   db.exec('BEGIN IMMEDIATE');try{
-   const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot)fail('Passet finns inte.',404);
+   const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
    if(new Date(slot.date+'T'+slot.end)<=new Date())fail('Ett avslutat pass kan inte ändras.');
    const extraOnly=req.method==='PATCH'&&Object.keys(p).length===1&&Object.hasOwn(p,'extra_info');
    if(slot.kind==='open_house'&&!extraOnly)fail('Öppet hus ligger fast första söndagen i månaden.');
