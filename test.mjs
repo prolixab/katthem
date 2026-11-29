@@ -1,3 +1,4 @@
+import {randomBytes} from 'node:crypto';
 import {test} from 'node:test';
 import {createMembers} from './members.mjs';
 import {checklistGroups} from './checklist.mjs';
@@ -14,6 +15,24 @@ import {spawn} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+
+const historyStartPassword=randomBytes(12).toString('hex');
+const fixturePassword=randomBytes(12).toString('hex');
+const adminChosenPassword=randomBytes(12).toString('hex');
+const deniedPassword=randomBytes(12).toString('hex');
+const resetOriginalPassword=randomBytes(12).toString('hex');
+const resetReplacementPassword=randomBytes(12).toString('hex');
+const volunteerReplacementPassword=randomBytes(12).toString('hex');
+const importPassword=randomBytes(12).toString('hex');
+const importChosenPassword=randomBytes(12).toString('hex');
+const localImportPassword=randomBytes(12).toString('hex');
+const autoCancelPassword=randomBytes(12).toString('hex');
+const historyChosenPassword=randomBytes(12).toString('hex');
+const invalidResetPassword=randomBytes(12).toString('hex');
+const combinedProfilePassword=randomBytes(12).toString('hex');
+const ageFixturePassword=randomBytes(12).toString('hex');
+const minorChosenPassword=randomBytes(12).toString('hex');
+const smtpFixture=randomBytes(8).toString('hex');
 const dir=mkdtempSync(path.join(tmpdir(),'katthem-test-'));
 let child,base;
 async function start(env={}){child=spawn(process.execPath,['server.mjs'],{cwd:import.meta.dirname,env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',...env,DATA_DIR:dir,PORT:'0'},stdio:['ignore','pipe','pipe']});base=await new Promise((resolve,reject)=>{child.stdout.on('data',b=>{const m=b.toString().match(/http:\/\/[^\s:]+:\d+/);if(m)resolve(m[0].replace('0.0.0.0','127.0.0.1'))});child.on('error',reject);child.on('exit',code=>reject(Error('Server exit '+code)))});}
@@ -36,11 +55,11 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  // A short write lock from the gateway/another connection must not turn a request into HTTP 500.
  const lockedDb=new DatabaseSync(path.join(dir,'katthem.sqlite')),lockErrors=[],captureLockError=chunk=>lockErrors.push(chunk.toString());child.stderr.on('data',captureLockError);
  let waitingState;try{lockedDb.exec('BEGIN IMMEDIATE');waitingState=call('state','GET',undefined,ac);await new Promise(resolve=>setTimeout(resolve,100));lockedDb.exec('ROLLBACK');const response=await waitingState;assert.equal(response.status,200,lockErrors.join(''));}finally{if(lockedDb.isTransaction)lockedDb.exec('ROLLBACK');lockedDb.close();child.stderr.off('data',captureLockError)}
- assert.equal((await call('users','POST',{name:'Test',email:'test@example.se',password:'password12345'},vc)).status,403);
+ assert.equal((await call('users','POST',{name:'Test',email:'test@example.se',password:historyStartPassword},vc)).status,403);
  assert.equal((await call('export','GET',null,vc)).status,403);
  const day=new Date();day.setDate(day.getDate()+10);const date=day.toISOString().slice(0,10);
  let r=await call('slots','POST',{date,start:'12:00',end:'13:00',title:'Testpass',capacity:1},ac);assert.equal(r.status,200);const slot=(await r.json()).slots.find(s=>s.title==='Testpass');
- r=await call('users','POST',{name:'Testvolontär',email:'test@example.se',password:'password12345'},ac);assert.equal(r.status,200);const uid=(await r.json()).users.find(u=>u.email==='test@example.se').id;
+ r=await call('users','POST',{name:'Testvolontär',email:'test@example.se',password:historyStartPassword},ac);assert.equal(r.status,200);const uid=(await r.json()).users.find(u=>u.email==='test@example.se').id;
  { // Event staffing survives edits; the hard cap also holds for simultaneous admin bookings.
  const eventPayload={kind:'event',date,start:'21:00',end:'22:00',title:'Gummifabriken test',note:'Samling vid entrén',event_required:1,capacity:1};
  assert.equal((await call('slots','POST',{...eventPayload,event_required:8,capacity:7},ac)).status,400);
@@ -50,8 +69,8 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  const editedEvent=(await(await call('state','GET',null,ac)).json()).slots.find(s=>s.id===eventSlot.id);assert.equal(editedEvent.minimum_staff,8);assert.equal(editedEvent.capacity,0);assert.equal(editedEvent.booked,1);
  await call('slots/'+eventSlot.id,'DELETE',null,ac);
  }
- assert.equal((await call('users','POST',{name:'Ny admin',email:'newadmin@example.se',password:'Password12345',role:'admin'},ac)).status,200);
- const newAdmin=await call('login','POST',{email:'newadmin@example.se',password:'Password12345'});assert.equal(newAdmin.status,200);const newAdminCookie=newAdmin.headers.get('set-cookie').split(';')[0];assert.equal((await newAdmin.json()).user.role,'admin');assert.equal((await call('password','POST',{current:'Password12345',password:'OwnAdminPassword12345'},newAdminCookie)).status,200);
+ assert.equal((await call('users','POST',{name:'Ny admin',email:'newadmin@example.se',password:fixturePassword,role:'admin'},ac)).status,200);
+ const newAdmin=await call('login','POST',{email:'newadmin@example.se',password:fixturePassword});assert.equal(newAdmin.status,200);const newAdminCookie=newAdmin.headers.get('set-cookie').split(';')[0];assert.equal((await newAdmin.json()).user.role,'admin');assert.equal((await call('password','POST',{current:fixturePassword,password:adminChosenPassword},newAdminCookie)).status,200);
  // Checklist review is read-only, private to admins, and follows saved volunteer progress.
  const reviewState=await(await call('state','GET',null,ac)).json(),reviewUser=reviewState.users.find(u=>u.email==='alex@katthem.local'),reviewRoute='engagements/'+reviewUser.id+'/checklist';
  assert.equal((await call(reviewRoute)).status,401);assert.equal((await call(reviewRoute,'GET',null,vc)).status,403);
@@ -110,42 +129,42 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  let roleChange=await call('users/'+uid,'PATCH',{role:'admin'},ac);assert.equal((await roleChange.json()).users.find(u=>u.id===uid).role,'admin');
  assert.equal((await call('users/'+uid,'PATCH',{role:'volunteer'},newAdminCookie)).status,403);
  roleChange=await call('users/'+uid,'PATCH',{role:'volunteer'},ac);assert.equal((await roleChange.json()).users.find(u=>u.id===uid).role,'volunteer');
- assert.equal((await call('users','POST',{name:'Otillåten admin',email:'forbidden-admin@example.se',password:'Password12345',role:'admin'},newAdminCookie)).status,403);
- assert.equal((await call('users','POST',{name:'Otillåten superadmin',email:'forbidden-super@example.se',password:'Password12345',role:'superadmin'},newAdminCookie)).status,403);
+ assert.equal((await call('users','POST',{name:'Otillåten admin',email:'forbidden-admin@example.se',password:fixturePassword,role:'admin'},newAdminCookie)).status,403);
+ assert.equal((await call('users','POST',{name:'Otillåten superadmin',email:'forbidden-super@example.se',password:fixturePassword,role:'superadmin'},newAdminCookie)).status,403);
  assert.equal((await call('users/'+uid,'PATCH',{role:'superadmin'},newAdminCookie)).status,403);
  assert.equal((await call('users/'+uid,'PATCH',{green:true},newAdminCookie)).status,200);assert.equal((await call('users/'+uid,'PATCH',{green:false},newAdminCookie)).status,200);
  const superState=await(await call('state','GET',null,ac)).json();assert.equal(superState.user.role,'superadmin');
  assert.equal((await call('users/'+superState.user.id,'PATCH',{active:0},newAdminCookie)).status,403);
- assert.equal((await call('users/'+superState.user.id+'/password','POST',{password:'Blocked12345'},newAdminCookie)).status,403);
+ assert.equal((await call('users/'+superState.user.id+'/password','POST',{password:deniedPassword},newAdminCookie)).status,403);
  assert.equal((await call('email-settings','GET',null,newAdminCookie)).status,403);
  assert.equal((await call('email-settings','PUT',{},newAdminCookie)).status,403);
  assert.equal((await call('email-settings/test','POST',{to:'test@example.se'},newAdminCookie)).status,403);assert.equal((await call('email-settings/csv-send','POST',{},newAdminCookie)).status,403);assert.equal((await call('email-settings/csv-send','POST',{},vc)).status,403);
  assert.equal((await call('export','GET',null,newAdminCookie)).status,200);
- assert.equal((await call('users','POST',{name:'Adminens volontär',email:'admin-volunteer@example.se',password:'Password12345'},newAdminCookie)).status,200);
+ assert.equal((await call('users','POST',{name:'Adminens volontär',email:'admin-volunteer@example.se',password:fixturePassword},newAdminCookie)).status,200);
  const adminState=await(await call('state','GET',null,ac)).json();assert.equal((await call('users/'+adminState.user.id,'PATCH',{role:'volunteer'},ac)).status,400);
  assert.equal((await call('reminders/send','POST',{},vc)).status,403);assert.equal((await call('reminders/send','POST',{},ac)).status,503);
  assert.equal((await call('email-settings','GET',null,vc)).status,403);
- assert.equal((await call('email-settings','PUT',{gmail_address:'test@gmail.com',app_password:'abcdefghijklmnop',app_url:'https://katthem.example.se',enabled:false},vc)).status,403);
+ assert.equal((await call('email-settings','PUT',{gmail_address:'test@gmail.com',app_password:smtpFixture,app_url:'https://katthem.example.se',enabled:false},vc)).status,403);
  assert.equal((await call('email-settings/test','POST',{to:'test@example.se'},vc)).status,403);
- const mailConfig=await call('email-settings','PUT',{gmail_address:'test@gmail.com',app_password:'abcd efgh ijkl mnop',app_url:'https://katthem.example.se',enabled:false},ac);assert.equal(mailConfig.status,200);const safeConfig=await mailConfig.json();assert.equal(safeConfig.password_saved,true);assert.ok(!JSON.stringify(safeConfig).includes('abcdefghijklmnop'));assert.ok(!('app_password' in safeConfig));assert.ok(!('secret' in safeConfig));
+ const mailConfig=await call('email-settings','PUT',{gmail_address:'test@gmail.com',app_password:smtpFixture.match(/.{4}/g).join(' '),app_url:'https://katthem.example.se',enabled:false},ac);assert.equal(mailConfig.status,200);const safeConfig=await mailConfig.json();assert.equal(safeConfig.password_saved,true);assert.ok(!JSON.stringify(safeConfig).includes(smtpFixture));assert.ok(!('app_password' in safeConfig));assert.ok(!('secret' in safeConfig));
  const savedConfig=await(await call('email-settings','GET',null,ac)).json();assert.equal(savedConfig.gmail_address,'test@gmail.com');assert.equal(savedConfig.enabled,false);assert.equal(savedConfig.csv_enabled,false);assert.equal(savedConfig.csv_export_status.next_at,null);assert.equal((await call('email-settings/csv-send','POST',{},ac)).status,503);
  assert.equal((await call('email-settings/test','POST',{to:'invalid'},ac)).status,400);
  assert.equal((await call('email-settings','PUT',{gmail_address:'changed@gmail.com',app_password:'',app_url:'https://katthem.example.se',enabled:false},ac)).status,400);
- const resetCreate=await call('users','POST',{name:'Lösenordstest',email:'reset@example.se',password:'Original12345'},ac);assert.equal(resetCreate.status,200);const resetId=(await resetCreate.json()).users.find(u=>u.email==='reset@example.se').id;
+ const resetCreate=await call('users','POST',{name:'Lösenordstest',email:'reset@example.se',password:resetOriginalPassword},ac);assert.equal(resetCreate.status,200);const resetId=(await resetCreate.json()).users.find(u=>u.email==='reset@example.se').id;
  const loginReset=async password=>call('login','POST',{email:'reset@example.se',password});
- const resetLogin1=await loginReset('Original12345'),resetLogin2=await loginReset('Original12345');const resetCookie1=resetLogin1.headers.get('set-cookie').split(';')[0],resetCookie2=resetLogin2.headers.get('set-cookie').split(';')[0];
- assert.equal((await call('users/'+resetId+'/password','POST',{password:'Changed12345'})).status,401);
- assert.equal((await call('users/'+resetId+'/password','POST',{password:'Changed12345'},vc)).status,403);
+ const resetLogin1=await loginReset(resetOriginalPassword),resetLogin2=await loginReset(resetOriginalPassword);const resetCookie1=resetLogin1.headers.get('set-cookie').split(';')[0],resetCookie2=resetLogin2.headers.get('set-cookie').split(';')[0];
+ assert.equal((await call('users/'+resetId+'/password','POST',{password:resetReplacementPassword})).status,401);
+ assert.equal((await call('users/'+resetId+'/password','POST',{password:resetReplacementPassword},vc)).status,403);
  assert.equal((await call('users/'+resetId+'/password','POST',{password:'short'},ac)).status,400);
  assert.equal((await call('state','GET',null,resetCookie1)).status,200);
- assert.equal((await call('users/999999/password','POST',{password:'Changed12345'},ac)).status,404);
- assert.equal((await call('users/'+adminState.user.id+'/password','POST',{password:'Changed12345'},ac)).status,400);
- const resetDone=await call('users/'+resetId+'/password','POST',{password:'Changed12345'},ac);assert.equal(resetDone.status,200);const resetState=await resetDone.json();assert.equal(resetState.users.find(u=>u.id===resetId).active,1);assert.ok(!JSON.stringify(resetState).includes('Changed12345'));
+ assert.equal((await call('users/999999/password','POST',{password:resetReplacementPassword},ac)).status,404);
+ assert.equal((await call('users/'+adminState.user.id+'/password','POST',{password:resetReplacementPassword},ac)).status,400);
+ const resetDone=await call('users/'+resetId+'/password','POST',{password:resetReplacementPassword},ac);assert.equal(resetDone.status,200);const resetState=await resetDone.json();assert.equal(resetState.users.find(u=>u.id===resetId).active,1);assert.ok(!JSON.stringify(resetState).includes(resetReplacementPassword));
  assert.equal((await call('state','GET',null,resetCookie1)).status,401);assert.equal((await call('state','GET',null,resetCookie2)).status,401);
- assert.equal((await loginReset('Original12345')).status,401);assert.equal((await loginReset('Changed12345')).status,200);
+ assert.equal((await loginReset(resetOriginalPassword)).status,401);assert.equal((await loginReset(resetReplacementPassword)).status,200);
  assert.equal((await call('state','GET',null,ac)).status,200);
  const ordinaryVolunteer=(await(await call('state','GET',null,ac)).json()).users.find(u=>u.email==='admin-volunteer@example.se');
- assert.equal((await call('users/'+ordinaryVolunteer.id+'/password','POST',{password:'NewVolunteer12345'},newAdminCookie)).status,200);
+ assert.equal((await call('users/'+ordinaryVolunteer.id+'/password','POST',{password:volunteerReplacementPassword},newAdminCookie)).status,200);
  assert.equal((await call('users/'+ordinaryVolunteer.id,'PATCH',{active:0},newAdminCookie)).status,200);
  // News can be published by either admin role, but hidden separately by each reader.
  const bulletin={title:'Nyheter <test>',body:'Ny uppdatering & information',expires_at:Date.now()+3*86400000,published:true};assert.equal((await call('news','POST',bulletin,vc)).status,403);assert.equal((await call('news','POST',bulletin)).status,401);
@@ -173,9 +192,9 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  const contactView=await(await call('state','GET',null,vc)).json(),trainedContact=contactView.contacts.find(p=>p.id===trainingProfile.id);assert.equal(trainedContact.phone,'0701234567');assert.equal(trainedContact.messenger_url,'https://m.me/katthem.test');assert.equal(trainedContact.shelter,'Huskvarna');assert.equal(trainedContact.animal_care_trained,true);assert.ok(contactView.contacts.some(p=>p.board_role==='secretary'));assert.ok(contactView.contacts.every(p=>Object.keys(p).every(k=>['id','name','phone','board_role','board_title','contact_focus','responsibilities','shelter','animal_care_trained','messenger_url'].includes(k))));assert.ok(!('members' in contactView));
  const untrainedId=combined.members.find(m=>m.email==='alex@katthem.local').id;assert.ok(!contactView.contacts.some(p=>p.id===untrainedId));
  const noEmailResponse=await call('members','POST',{...memberPayload,name:'Utan e-post',email:'',member_number:'NOEMAIL',birth_date:'1995-05-20'},ac);assert.equal(noEmailResponse.status,200);const noEmail=(await noEmailResponse.json()).members.find(m=>m.name==='Utan e-post');
- const newLinkedResponse=await call('users','POST',{name:noEmail.name,email:'linked-new@example.se',password:'Password12345',role:'volunteer',member_id:noEmail.id,member_revision:noEmail.revision},newAdminCookie);assert.equal(newLinkedResponse.status,200);const newLinkedState=await newLinkedResponse.json();assert.equal(newLinkedState.members.filter(m=>m.email==='linked-new@example.se').length,1);const linkedNew=newLinkedState.members.find(m=>m.id===noEmail.id);assert.ok(linkedNew.user_id);assert.equal(linkedNew.birth_date,'1995-05-20');assert.ok(!('member_number' in linkedNew));
+ const newLinkedResponse=await call('users','POST',{name:noEmail.name,email:'linked-new@example.se',password:fixturePassword,role:'volunteer',member_id:noEmail.id,member_revision:noEmail.revision},newAdminCookie);assert.equal(newLinkedResponse.status,200);const newLinkedState=await newLinkedResponse.json();assert.equal(newLinkedState.members.filter(m=>m.email==='linked-new@example.se').length,1);const linkedNew=newLinkedState.members.find(m=>m.id===noEmail.id);assert.ok(linkedNew.user_id);assert.equal(linkedNew.birth_date,'1995-05-20');assert.ok(!('member_number' in linkedNew));
  const trainedVolunteerResponse=await call('members/'+linkedNew.id,'PUT',{...linkedNew,animal_care_trained:true},ac);assert.equal(trainedVolunteerResponse.status,200);const trainedDirectory=(await(await call('state','GET',null,vc)).json()).leadership;const trainedVolunteer=trainedDirectory.find(p=>p.id===linkedNew.id);assert.ok(trainedVolunteer);assert.equal(trainedVolunteer.role,'volunteer');assert.equal(trainedVolunteer.animal_care_trained,true);assert.equal(trainedDirectory.filter(p=>p.id===linkedNew.id).length,1);assert.equal(trainedVolunteer.phone,linkedNew.phone);assert.ok(!('birth_date' in trainedVolunteer));
- assert.equal((await call('users','POST',{name:'Dubblett',email:'linked-other@example.se',password:'Password12345',member_id:noEmail.id,member_revision:noEmail.revision},ac)).status,409);
+ assert.equal((await call('users','POST',{name:'Dubblett',email:'linked-other@example.se',password:fixturePassword,member_id:noEmail.id,member_revision:noEmail.revision},ac)).status,409);
  const changedMember=await call('members/'+member.id,'PUT',{...memberPayload,status:'paused',revision:member.revision},ac);assert.equal(changedMember.status,200);assert.equal((await changedMember.json()).members.find(m=>m.id===member.id).status,'paused');assert.equal((await call('members/'+member.id,'PUT',{...memberPayload,revision:0},newAdminCookie)).status,409);
  const volunteerId=(await(await call('state','GET',null,vc)).json()).user.id;
  assert.equal((await call('users/'+volunteerId,'PATCH',{green:true},vc)).status,403);
@@ -189,16 +208,16 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  let ownStats=(await(await call('state','GET',null,vc)).json());assert.equal(ownStats.user.green,true);assert.equal(ownStats.user.completed_shifts,0);assert.deepEqual(ownStats.users,[]);
  marking=await call('users/'+volunteerId,'PATCH',{green:false},ac);marked=(await marking.json()).users.find(u=>u.id===volunteerId);assert.equal(marked.green,false);assert.equal(marked.active,1);
  assert.equal((await call('users/'+volunteerId,'PATCH',{green:'true'},ac)).status,400);
- const importCsv='namn;e-post;lösenord;grön\n"Åsa; Kattvän";asa@example.se;Password12345;nej\nÖrjan;orjan@example.se;Password67890;ja';
+ const importCsv='namn;e-post;lösenord;grön\n"Åsa; Kattvän";asa@example.se;'+fixturePassword+';nej\nÖrjan;orjan@example.se;'+importPassword+';ja';
  assert.equal((await call('users/import','POST',{csv:importCsv,green:true},vc)).status,403);
  const preview=await call('users/import-preview','POST',{csv:importCsv,green:true},ac);assert.equal(preview.status,200);
- const previewData=await preview.json();assert.deepEqual(previewData.users.map(u=>u.green),[true,true]);assert.ok(!JSON.stringify(previewData).includes('Password'));
+ const previewData=await preview.json();assert.deepEqual(previewData.users.map(u=>u.green),[true,true]);assert.ok(![fixturePassword,importPassword].some(value=>JSON.stringify(previewData).includes(value)));
  assert.equal((await(await call('state','GET',null,ac)).json()).users.some(u=>u.email==='asa@example.se'),false);
  const imported=await call('users/import','POST',{csv:importCsv,green:false},ac);assert.equal(imported.status,200);
  const importedUsers=(await imported.json()).users;assert.equal(importedUsers.find(u=>u.email==='asa@example.se').green,false);assert.equal(importedUsers.find(u=>u.email==='orjan@example.se').green,false);
  assert.equal(importedUsers.find(u=>u.email==='asa@example.se').name,'Åsa; Kattvän');
  const allGreen=await call('users/import','POST',{csv:'namn,e-post\nGrupp,grupp@example.se',green:true},ac);assert.equal(allGreen.status,200);assert.equal((await allGreen.json()).users.find(u=>u.email==='grupp@example.se').green_manual,true);
- const importedLogin=await call('login','POST',{email:'orjan@example.se',password:'Password67890'});assert.equal(importedLogin.status,200);assert.equal((await importedLogin.json()).password_change_required,true);const importedCookie=importedLogin.headers.get('set-cookie').split(';')[0];assert.equal((await call('password','POST',{current:'Password67890',password:'OwnImportedPassword123'},importedCookie)).status,200);assert.equal((await(await call('state','GET',null,importedCookie)).json()).user.green,false);
+ const importedLogin=await call('login','POST',{email:'orjan@example.se',password:importPassword});assert.equal(importedLogin.status,200);assert.equal((await importedLogin.json()).password_change_required,true);const importedCookie=importedLogin.headers.get('set-cookie').split(';')[0];assert.equal((await call('password','POST',{current:importPassword,password:importChosenPassword},importedCookie)).status,200);assert.equal((await(await call('state','GET',null,importedCookie)).json()).user.green,false);
  // Re-import is a no-op; mixed and repeated addresses import only genuinely new accounts.
  const importDb=new DatabaseSync(path.join(dir,'katthem.sqlite'));
  try{
@@ -210,23 +229,23 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  const mixedResponse=await call('users/import','POST',{csv:mixedCsv,green:false},ac);assert.equal(mixedResponse.status,200);const mixedResult=(await mixedResponse.json()).import_result;assert.equal(mixedResult.imported,1);assert.equal(mixedResult.skipped.length,2);assert.deepEqual(importDb.prepare("SELECT * FROM users WHERE email IN ('asa@example.se','orjan@example.se') ORDER BY email").all(),originals);assert.equal(importDb.prepare("SELECT name,green_manual FROM users WHERE email='new@example.se'").get().name,'Ny person');assert.equal(importDb.prepare("SELECT green_manual FROM users WHERE email='new@example.se'").get().green_manual,0);
  // A newly conflicting address after preview is skipped at confirmation.
  const changedCsv='namn;e-post\nFörhandsvisad;race-preview@example.se\nFortfarande ny;remaining@example.se';const changedPreview=await(await call('users/import-preview','POST',{csv:changedCsv,green:false},ac)).json();assert.equal(changedPreview.users.length,2);
- assert.equal((await call('users','POST',{name:'Skapad under tiden',email:'race-preview@example.se',password:'Password12345'},ac)).status,200);
+ assert.equal((await call('users','POST',{name:'Skapad under tiden',email:'race-preview@example.se',password:fixturePassword},ac)).status,200);
  const changedResult=(await(await call('users/import','POST',{csv:changedCsv,green:false},ac)).json()).import_result;assert.equal(changedResult.imported,1);assert.equal(changedResult.skipped[0].email,'race-preview@example.se');assert.equal(importDb.prepare("SELECT name FROM users WHERE email='race-preview@example.se'").get().name,'Skapad under tiden');
  // Concurrent submissions must create only one account and one welcome invitation.
  const simultaneous={csv:'namn;e-post\nSamtidig;csv-race@example.se',green:false};const results=await Promise.all([call('users/import','POST',simultaneous,ac),call('users/import','POST',simultaneous,ac)]);assert.ok(results.every(r=>r.status===200));const outcomes=await Promise.all(results.map(r=>r.json()));assert.deepEqual(outcomes.map(r=>r.import_result.imported).sort(),[0,1]);assert.equal(importDb.prepare("SELECT COUNT(*) n FROM users WHERE email='csv-race@example.se'").get().n,1);assert.equal(importDb.prepare("SELECT COUNT(*) n FROM welcome_emails w JOIN users u ON u.id=w.user_id WHERE u.email='csv-race@example.se'").get().n,1);
  // A validation error still prevents all new rows from being created.
- const invalid='namn;e-post;lösenord\nNy;must-not-import@example.se;Password12345\nFel;fel@example.se;kort';assert.equal((await call('users/import','POST',{csv:invalid,green:false},ac)).status,400);assert.equal(importDb.prepare("SELECT COUNT(*) n FROM users WHERE email='must-not-import@example.se'").get().n,0);
+ const invalid='namn;e-post;lösenord\nNy;must-not-import@example.se;'+fixturePassword+'\nFel;fel@example.se;kort';assert.equal((await call('users/import','POST',{csv:invalid,green:false},ac)).status,400);assert.equal(importDb.prepare("SELECT COUNT(*) n FROM users WHERE email='must-not-import@example.se'").get().n,0);
  }finally{importDb.close()}
- const localCsv='namn;e-post;lösenord\nTillfällig;temp-import@katthem.local;LocalTempPassword123';const localImport=await call('users/import','POST',{csv:localCsv,green:false},ac);assert.equal(localImport.status,200);const localState=await localImport.json(),localUser=localState.users.find(u=>u.email==='temp-import@katthem.local');assert.equal(localState.import_result.imported,1);assert.equal(localUser.welcome_email,null);assert.equal((await(await call('users/import','POST',{csv:localCsv,green:false},ac)).json()).import_result.imported,0);
+ const localCsv='namn;e-post;lösenord\nTillfällig;temp-import@katthem.local;'+localImportPassword;const localImport=await call('users/import','POST',{csv:localCsv,green:false},ac);assert.equal(localImport.status,200);const localState=await localImport.json(),localUser=localState.users.find(u=>u.email==='temp-import@katthem.local');assert.equal(localState.import_result.imported,1);assert.equal(localUser.welcome_email,null);assert.equal((await(await call('users/import','POST',{csv:localCsv,green:false},ac)).json()).import_result.imported,0);
  // Confirmed administrative status changes cancel only this person's ongoing/upcoming active bookings.
- const autoCreated=await call('users','POST',{name:'Auto avbokning',email:'autocancel@katthem.local',password:'LocalAutoPassword123'},ac);assert.equal(autoCreated.status,200);const autoId=(await autoCreated.json()).users.find(u=>u.email==='autocancel@katthem.local').id;
+ const autoCreated=await call('users','POST',{name:'Auto avbokning',email:'autocancel@katthem.local',password:autoCancelPassword},ac);assert.equal(autoCreated.status,200);const autoId=(await autoCreated.json()).users.find(u=>u.email==='autocancel@katthem.local').id;
  const cancelDb=new DatabaseSync(path.join(dir,'katthem.sqlite'));try{
  const nowDate=new Date(),todayLocal=[nowDate.getFullYear(),String(nowDate.getMonth()+1).padStart(2,'0'),String(nowDate.getDate()).padStart(2,'0')].join('-'),futureDate=new Date(nowDate);futureDate.setDate(futureDate.getDate()+2);const futureLocal=[futureDate.getFullYear(),String(futureDate.getMonth()+1).padStart(2,'0'),String(futureDate.getDate()).padStart(2,'0')].join('-');
  const addCancelSlot=(date,start,end,cancelled=0)=>Number(cancelDb.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled) VALUES(?,?,?,'Avbokningstest',0,'',?)").run(date,start,end,cancelled).lastInsertRowid),pastSlot=addCancelSlot('2000-01-01','08:00','12:00'),ongoingSlot=addCancelSlot(todayLocal,'00:00','23:59'),futureSlot=addCancelSlot(futureLocal,'08:00','12:00'),cancelledSlot=addCancelSlot(futureLocal,'13:00','14:00',1);
  const addAutoBooking=slot=>cancelDb.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(autoId,slot);for(const slotId of [pastSlot,ongoingSlot,futureSlot,cancelledSlot])addAutoBooking(slotId);cancelDb.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(volunteerId,futureSlot);
  const autoRoute='engagements/'+autoId,autoState=()=>cancelDb.prepare('SELECT status,revision FROM engagements WHERE user_id=?').get(autoId),autoBookings=()=>cancelDb.prepare('SELECT slot_id FROM bookings WHERE user_id=? ORDER BY slot_id').all(autoId).map(b=>b.slot_id),originalAuto=autoBookings();
  const preview=await call(autoRoute+'/pending-bookings','GET',null,ac);assert.equal(preview.status,200);assert.deepEqual((await preview.json()).bookings.map(b=>b.slot_id).sort((a,b)=>a-b),[ongoingSlot,futureSlot].sort((a,b)=>a-b));assert.equal((await call(autoRoute+'/pending-bookings','GET',null,vc)).status,403);
- const autoLogin=await call('login','POST',{email:'autocancel@katthem.local',password:'LocalAutoPassword123'}),autoCookie=autoLogin.headers.get('set-cookie').split(';')[0];const ownPause=await call('engagement','PATCH',{status:'paused',review_date:futureLocal,revision:autoState().revision,cancel_bookings:true},autoCookie);assert.equal(ownPause.status,409);assert.deepEqual(autoBookings(),originalAuto);
+ const autoLogin=await call('login','POST',{email:'autocancel@katthem.local',password:autoCancelPassword}),autoCookie=autoLogin.headers.get('set-cookie').split(';')[0];const ownPause=await call('engagement','PATCH',{status:'paused',review_date:futureLocal,revision:autoState().revision,cancel_bookings:true},autoCookie);assert.equal(ownPause.status,409);assert.deepEqual(autoBookings(),originalAuto);
  for(const fields of [{status:'inactive',revision:autoState().revision},{status:'inactive',revision:autoState().revision,cancel_bookings:'yes'},{status:'inactive',revision:999,cancel_bookings:true},{status:'paused',review_date:'2000-01-01',revision:autoState().revision,cancel_bookings:true}]){const result=await call(autoRoute,'PATCH',fields,ac);assert.ok([400,409].includes(result.status));assert.deepEqual(autoBookings(),originalAuto);assert.equal(autoState().status,'active')}
  const result=await call(autoRoute,'PATCH',{status:'inactive',revision:autoState().revision,cancel_bookings:true},ac);assert.equal(result.status,200);assert.equal((await result.json()).status_change.cancelled_bookings,2);assert.deepEqual(autoBookings(),[pastSlot,cancelledSlot].sort((a,b)=>a-b));assert.equal(autoState().status,'inactive');assert.equal(cancelDb.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=? AND user_id=?').get(futureSlot,volunteerId).n,1);
  // The last adult's automatic cancellation must roll back both bookings and status.
@@ -249,7 +268,7 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  for(const item of checklistGroups.flatMap(g=>g.items))fixtureDb.prepare('INSERT OR IGNORE INTO checklist_progress(user_id,item_id) VALUES(?,?)').run(uid,item.id);
  stats=await(await call('state','GET',null,ac)).json();assert.equal(stats.users.find(u=>u.id===uid).completed_shifts,10);assert.equal(stats.users.find(u=>u.id===uid).green,true);
  const automatic=await call('users/'+uid,'PATCH',{green:false},ac);assert.equal((await automatic.json()).users.find(u=>u.id===uid).green,true);
- const historyLogin=await call('login','POST',{email:'test@example.se',password:'password12345'});assert.equal(historyLogin.status,200);assert.equal((await historyLogin.json()).password_change_required,true);const historyCookie=historyLogin.headers.get('set-cookie').split(';')[0];assert.equal((await call('password','POST',{current:'password12345',password:'OwnHistoryPassword123'},historyCookie)).status,200);const historyUser=(await(await call('state','GET',null,historyCookie)).json()).user;assert.equal(historyUser.completed_shifts,10);assert.equal(historyUser.green,true);
+ const historyLogin=await call('login','POST',{email:'test@example.se',password:historyStartPassword});assert.equal(historyLogin.status,200);assert.equal((await historyLogin.json()).password_change_required,true);const historyCookie=historyLogin.headers.get('set-cookie').split(';')[0];assert.equal((await call('password','POST',{current:historyStartPassword,password:historyChosenPassword},historyCookie)).status,200);const historyUser=(await(await call('state','GET',null,historyCookie)).json()).user;assert.equal(historyUser.completed_shifts,10);assert.equal(historyUser.green,true);
  }finally{fixtureDb.close()}
  const results=await Promise.all([call('bookings','POST',{slotId:slot.id},vc),call('bookings','POST',{slotId:slot.id,userId:uid},ac)]);assert.deepEqual(results.map(x=>x.status).sort(),[200,200]);
  let s=await(await call('state','GET',null,ac)).json();assert.equal(s.slots.find(x=>x.id===slot.id).booked,2);const booking=s.bookings.find(b=>b.slot_id===slot.id);
@@ -324,7 +343,7 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  const bookedState=await(await call('state','GET',null,vc)).json(),eventBooking=bookedState.bookings.find(b=>b.slot_id===eventId);
  const calendar=await call('bookings/'+eventBooking.id+'/calendar','GET',null,vc);assert.equal(calendar.status,200);assert.match(calendar.headers.get('content-type'),/text\/calendar/);assert.match(await calendar.text(),/TZID=Europe\/Stockholm/);
  assert.equal((await call('bookings/'+eventBooking.id+'/calendar')).status,401);
- const otherLogin=await call('login','POST',{email:'test@example.se',password:'OwnHistoryPassword123'}),otherCookie=otherLogin.headers.get('set-cookie').split(';')[0];
+ const otherLogin=await call('login','POST',{email:'test@example.se',password:historyChosenPassword}),otherCookie=otherLogin.headers.get('set-cookie').split(';')[0];
  assert.equal((await call('bookings/'+eventBooking.id+'/calendar','GET',null,otherCookie)).status,403);
  const eventSlot=bookedState.slots.find(s=>s.id===eventId),weekStart=new Date(eventSlot.date+'T12:00:00Z');weekStart.setUTCDate(weekStart.getUTCDate()-(weekStart.getUTCDay()+6)%7);
  const weekPath='calendar/week?start='+weekStart.toISOString().slice(0,10);
@@ -336,7 +355,7 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  // The reset endpoints can be used without a session, and never expose account existence.
  const generic=await(await call('password-reset/request','POST',{email:'unknown@example.se'})).json();
  assert.deepEqual(await(await call('password-reset/request','POST',{email:'test@example.se'})).json(),generic);
- assert.equal((await call('password-reset/confirm','POST',{token:'invalid',password:'NewPassword123'})).status,400);
+ assert.equal((await call('password-reset/confirm','POST',{token:'invalid',password:invalidResetPassword})).status,400);
  // Subscription URLs work without cookies, remain private per user and reflect live bookings.
  assert.equal((await call('calendar/subscription','POST')).status,401);
  const subscription=await(await call('calendar/subscription','POST',{},vc)).json();
@@ -410,10 +429,10 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  assert.equal((await(await call('slots/series','POST',{...extraSeries,preview:true},ac)).json()).rows.filter(r=>r.status==='new').length,0);
  assert.equal((await call('slots/series','POST',{...extraSeries,key:extraPlan.key},newAdminCookie)).status,409);
  const sundaySeries=await(await call('slots/series','POST',{...extraSeries,date:firstSunday,until:firstSunday,start:'16:00',end:'18:00',preview:true},ac)).json();assert.notEqual(sundaySeries.rows[0].status,'cancelled');
- const unified={...memberPayload,name:'Gemensam volontär',email:'unified@example.se',board_role:'none',member_number:'UNIFIED',account:{role:'volunteer',password:'UnifiedPassword123',active:true,green:true}};
+ const unified={...memberPayload,name:'Gemensam volontär',email:'unified@example.se',board_role:'none',member_number:'UNIFIED',account:{role:'volunteer',password:combinedProfilePassword,active:true,green:true}};
  assert.equal((await call('volunteers','POST',unified,vc)).status,403);
  assert.equal((await call('volunteers','POST',{...unified,board_role:'member'},newAdminCookie)).status,403);
- const unifiedResponse=await call('volunteers','POST',unified,newAdminCookie);assert.equal(unifiedResponse.status,200);const unifiedState=await unifiedResponse.json(),unifiedProfile=unifiedState.members.find(m=>m.email===unified.email);assert.ok(unifiedProfile.user_id);assert.ok(unifiedState.users.some(u=>u.id===unifiedProfile.user_id&&u.name===unified.name));assert.equal(unifiedState.users.find(u=>u.id===unifiedProfile.user_id).welcome_email.state,'pending');assert.equal((await call('users/'+unifiedProfile.user_id+'/welcome','POST',{},vc)).status,403);assert.equal((await call('users/'+unifiedProfile.user_id+'/welcome','POST',{},newAdminCookie)).status,200);assert.equal((await call('users/'+superState.user.id+'/welcome','POST',{},ac)).status,400);assert.ok(!JSON.stringify(unifiedState).includes('UnifiedPassword123'));
+ const unifiedResponse=await call('volunteers','POST',unified,newAdminCookie);assert.equal(unifiedResponse.status,200);const unifiedState=await unifiedResponse.json(),unifiedProfile=unifiedState.members.find(m=>m.email===unified.email);assert.ok(unifiedProfile.user_id);assert.ok(unifiedState.users.some(u=>u.id===unifiedProfile.user_id&&u.name===unified.name));assert.equal(unifiedState.users.find(u=>u.id===unifiedProfile.user_id).welcome_email.state,'pending');assert.equal((await call('users/'+unifiedProfile.user_id+'/welcome','POST',{},vc)).status,403);assert.equal((await call('users/'+unifiedProfile.user_id+'/welcome','POST',{},newAdminCookie)).status,200);assert.equal((await call('users/'+superState.user.id+'/welcome','POST',{},ac)).status,400);assert.ok(!JSON.stringify(unifiedState).includes(combinedProfilePassword));
  assert.equal((await call('volunteers/'+unifiedProfile.id,'PUT',{...unified,revision:unifiedProfile.revision,phone:'070999',account:{...unified.account,password:''}},newAdminCookie)).status,200);
  assert.equal((await call('news/'+bulletinItem.id,'DELETE',{revision:bulletinItem.revision+1},vc)).status,403);
  assert.equal((await call('news/'+bulletinItem.id,'DELETE',{revision:bulletinItem.revision},ac)).status,409);
@@ -422,10 +441,10 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  for(const city of ['Huskvarna','Jönköping','Annan ort']){const saved=await call('members/'+shelterProfile.id,'PUT',{...shelterProfile,shelter:city,revision:(await(await call('state','GET',null,ac)).json()).members.find(m=>m.id===shelterProfile.id).revision},ac);assert.equal(saved.status,200);const own=await(await call('state','GET',null,vc)).json();assert.equal(own.shelter.configured,city!=='Annan ort');assert.equal(own.volunteer_info.location,city==='Annan ort'?'':beforeShelter.volunteer_info.location);assert.equal(own.door_code.code,city==='Annan ort'?'':beforeShelter.door_code.code);assert.ok(!own.shelter_admin)}
  assert.equal((await call('members/'+shelterProfile.id,'PUT',{...shelterProfile,revision:(await(await call('state','GET',null,ac)).json()).members.find(m=>m.id===shelterProfile.id).revision},ac)).status,200);
  // Age rules are enforced at the HTTP boundary, including admin/recurring writes and concurrent cancellations.
- const ageAccounts=[];for(const [name,email] of [['Minderårig','minor-age@example.se'],['Myndig','adult-age@example.se'],['Okänd ålder','unknown-age@example.se']]){const created=await call('users','POST',{name,email,password:'AgeTestPassword12345'},ac);assert.equal(created.status,200);ageAccounts.push((await created.json()).users.find(u=>u.email===email).id)}
+ const ageAccounts=[];for(const [name,email] of [['Minderårig','minor-age@example.se'],['Myndig','adult-age@example.se'],['Okänd ålder','unknown-age@example.se']]){const created=await call('users','POST',{name,email,password:ageFixturePassword},ac);assert.equal(created.status,200);ageAccounts.push((await created.json()).users.find(u=>u.email===email).id)}
  const [minorId,adultId,unknownId]=ageAccounts,ageDb=new DatabaseSync(path.join(dir,'katthem.sqlite'));
  try{ageDb.prepare('UPDATE member_profiles SET birth_date=? WHERE user_id=?').run(String(new Date().getFullYear()-16)+'-01-01',minorId);ageDb.prepare("UPDATE member_profiles SET birth_date='1980-01-01' WHERE user_id=?").run(adultId);for(const id of ageAccounts)ageDb.prepare('UPDATE engagements SET needs_intro=0,routine_version=(SELECT COALESCE(MAX(version),0) FROM routine_versions) WHERE user_id=?').run(id)}finally{ageDb.close()}
- const minorLogin=await call('login','POST',{email:'minor-age@example.se',password:'AgeTestPassword12345'}),minorCookie=minorLogin.headers.get('set-cookie').split(';')[0];assert.equal((await call('password','POST',{current:'AgeTestPassword12345',password:'MinorOwnPassword12345'},minorCookie)).status,200);
+ const minorLogin=await call('login','POST',{email:'minor-age@example.se',password:ageFixturePassword}),minorCookie=minorLogin.headers.get('set-cookie').split(';')[0];assert.equal((await call('password','POST',{current:ageFixturePassword,password:minorChosenPassword},minorCookie)).status,200);
  const minorOwn=(await(await call('state','GET',null,minorCookie)).json()).my_profile;assert.equal((await call('profile','PATCH',{revision:minorOwn.revision,birth_date:''},minorCookie)).status,403);
  const ageDate=new Date();ageDate.setDate(ageDate.getDate()+30);const ageDay=ageDate.toISOString().slice(0,10);
  const ageCreated=await call('slots','POST',{date:ageDay,start:'13:00',end:'14:00',title:'Åldersregel'},ac);assert.equal(ageCreated.status,200);const ageSlot=(await ageCreated.json()).slots.find(s=>s.title==='Åldersregel');
@@ -440,8 +459,8 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
  ageState=await(await call('state','GET',null,ac)).json();const twoAdults=ageState.bookings.filter(b=>b.slot_id===ageSlot.id&&[adultId,unknownId].includes(b.user_id));assert.equal(twoAdults.length,2);const raceResponses=await Promise.all(twoAdults.map(b=>call('bookings/'+b.id,'DELETE',null,ac)));assert.deepEqual(raceResponses.map(r=>r.status).sort(),[200,409]);
  const csv=await call('export','GET',null,ac);assert.match(await csv.text(),/Testpass/);
  await stop();
- const legacy=new DatabaseSync(path.join(dir,'katthem.sqlite'));const originalHash=legacy.prepare('SELECT password FROM users WHERE email=?').get('admin@katthem.local').password;const danielId=Number(legacy.prepare("INSERT INTO users(name,email,password,role,created_at) VALUES(?,?,?,'admin',?)").run('Daniel','daniel@staahlis.se',originalHash,Date.now()).lastInsertRowid);legacy.prepare('INSERT INTO sessions VALUES(?,?,?)').run('old-daniel-session',danielId,Date.now()+86400000);legacy.prepare('DELETE FROM migrations WHERE name=?').run('superadmin-daniel-20261024');legacy.exec("ALTER TABLE slots DROP COLUMN cancelled; UPDATE slots SET capacity=2; UPDATE slots SET title='Kvällspass' WHERE start='18:00';" );legacy.close();
- await start();assert.deepEqual((await(await call('state','GET',null,vc)).json()).checklist.checked_items,['sanitation']);s=await(await call('state','GET',null,ac)).json();assert.equal(s.users.find(u=>u.email==='daniel@staahlis.se').role,'superadmin');assert.equal((await call('state','GET',null,'session=old-daniel-session')).status,401);const danielLogin=await call('login','POST',{email:'daniel@staahlis.se',password:passwords[0]});assert.equal(danielLogin.status,200);assert.equal((await danielLogin.json()).user.role,'superadmin');assert.equal(s.slots.find(x=>x.id===slot.id).booked,2);assert.equal(s.slots.find(x=>x.id===slot.id).capacity,0);assert.equal(s.users.find(u=>u.email==='grupp@example.se').green_manual,true);assert.ok(readFileSync(path.join(dir,'schema-v1-backup.sqlite')).length>0);
+ const legacy=new DatabaseSync(path.join(dir,'katthem.sqlite'));legacy.exec("ALTER TABLE slots DROP COLUMN cancelled; UPDATE slots SET capacity=2; UPDATE slots SET title='Kvällspass' WHERE start='18:00';" );legacy.close();
+ await start();assert.deepEqual((await(await call('state','GET',null,vc)).json()).checklist.checked_items,['sanitation']);s=await(await call('state','GET',null,ac)).json();assert.equal(s.slots.find(x=>x.id===slot.id).booked,2);assert.equal(s.slots.find(x=>x.id===slot.id).capacity,0);assert.equal(s.users.find(u=>u.email==='grupp@example.se').green_manual,true);assert.ok(readFileSync(path.join(dir,'schema-v1-backup.sqlite')).length>0);
  for(const item of s.bookings.filter(b=>b.slot_id===slot.id))assert.equal((await call('bookings/'+item.id,'DELETE',null,ac)).status,200);
  // The earlier open-house booking can overlap this date after migration.
  r=await call('bookings','POST',{slotId:slot.id,confirmOverlap:true},vc);assert.equal(r.status,200);
@@ -471,12 +490,12 @@ test('Lokal bokning: inloggning, behörighet, samtidighet och beständighet',asy
 });
 
 test('CSV: BOM, citattecken, radbrytningar och validering',()=>{
- const parsed=parseVolunteersCsv('\uFEFFnamn,e-post,lösenord,grön\r\n"Anna, \"\"Katt\"\"\nVän",anna@example.se,Password12345,ja\r\n');
+ const parsed=parseVolunteersCsv('\uFEFFnamn,e-post,lösenord,grön\r\n"Anna, \"\"Katt\"\"\nVän",anna@example.se,'+fixturePassword+',ja\r\n');
  assert.equal(parsed[0].name,'Anna, "Katt"\nVän');assert.equal(parsed[0].green,true);
  assert.equal(parseVolunteersCsv('namn;e-post\nNy;ny@example.se')[0].password,'');
  assert.equal(parseVolunteersCsv('namn;e-post;lösenord\nNy;ny@example.se;')[0].password,'');
- for(const csv of ['namn;e-post;lösenord\n"Oavslutad;a@example.se;Password12345','namn;e-post;lösenord;grön\nNamn;a@example.se;Password12345;kanske','namn;e-post;lösenord\nNamn;a@example.se','namn;e-post;lösenord'])assert.throws(()=>parseVolunteersCsv(csv));
- assert.throws(()=>parseVolunteersCsv('namn;e-post;lösenord\n'+Array.from({length:501},(_,i)=>'Namn;a'+i+'@example.se;Password12345').join('\n')),/500/);
+ for(const csv of ['namn;e-post;lösenord\n"Oavslutad;a@example.se;'+fixturePassword,'namn;e-post;lösenord;grön\nNamn;a@example.se;'+fixturePassword+';kanske','namn;e-post;lösenord\nNamn;a@example.se','namn;e-post;lösenord'])assert.throws(()=>parseVolunteersCsv(csv));
+ assert.throws(()=>parseVolunteersCsv('namn;e-post;lösenord\n'+Array.from({length:501},(_,i)=>'Namn;a'+i+'@example.se;'+fixturePassword).join('\n')),/500/);
 });
 
 test('30 dagars frånvaro: gräns och nya konton',()=>{
@@ -501,18 +520,23 @@ test('Gränssnitt: roller, öppet hus, påminnelser och bekräftelse över rekom
  const elements=new Map(),requests=[];
  const element=()=>({innerHTML:'',style:{},querySelectorAll:()=>[],querySelector:()=>({}),showModal(){this.open=true},close(){this.open=false}});
  const document={addEventListener(){},querySelector(s){if(['#password-form','#manual-search'].includes(s))return null;if(!elements.has(s))elements.set(s,element());return elements.get(s)}};
- const future=new Date(Date.now()+7200000),date=[future.getFullYear(),String(future.getMonth()+1).padStart(2,'0'),String(future.getDate()).padStart(2,'0')].join('-'),start=String(future.getHours()).padStart(2,'0')+':'+String(future.getMinutes()).padStart(2,'0');
+ const fixtureTime=new Date(2026,10,25,12).getTime();
+ class FixtureDate extends Date{
+  constructor(...args){super(...(args.length?args:[fixtureTime]))}
+  static now(){return fixtureTime}
+ }
+ const future=new Date(fixtureTime+7200000),date=[future.getFullYear(),String(future.getMonth()+1).padStart(2,'0'),String(future.getDate()).padStart(2,'0')].join('-'),start=String(future.getHours()).padStart(2,'0')+':'+String(future.getMinutes()).padStart(2,'0');
  const fixture={user:{id:1,name:'Admin',email:'admin@example.se',role:'superadmin',completed_shifts:0},users:[{id:2,name:'Volontär',email:'volunteer@example.se',role:'volunteer',active:1,completed_shifts:0,inactive_month:true}],slots:[{id:5,date,start,end:'23:59',title:'Öppet hus',kind:'open_house',mine:1,booked:7,minimum_staff:2,cancelled:0}],bookings:[],members_enabled:true,members:[{id:2,user_id:2,name:'Volontär',email:'volunteer@example.se',status:'active',board_role:'none',responsibilities:'',is_member:0}],email_reminders:{configured:false}};
- const context=vm.createContext({document,Date,setTimeout,setInterval:()=>0,URL,URLSearchParams,window:{location:{hash:''},addEventListener(){},scrollTo(){},scrollY:0},FormData:class{},fixture,fetch:async(url,options)=>{if(url==='/api/state')return new Promise(()=>{});requests.push(JSON.parse(options.body));return requests.length===1?{ok:false,status:409,json:async()=>({error:'Redan 7',code:'RECOMMENDED_LIMIT'})}:requests.length===3?{ok:false,status:409,json:async()=>({error:'Morgonpass 08–12 överlappar öppet hus 11–15. Vill du boka ändå?',code:'OVERLAPPING_BOOKING'})}:{ok:true,json:async()=>fixture}}});
+ const context=vm.createContext({document,Date:FixtureDate,setTimeout,setInterval:()=>0,URL,URLSearchParams,window:{location:{hash:''},addEventListener(){},scrollTo(){},scrollY:0},FormData:class{},fixture,fetch:async(url,options)=>{if(url==='/api/state')return new Promise(()=>{});requests.push(JSON.parse(options.body));return requests.length===1?{ok:false,status:409,json:async()=>({error:'Redan 7',code:'RECOMMENDED_LIMIT'})}:requests.length===3?{ok:false,status:409,json:async()=>({error:'Morgonpass 08–12 överlappar öppet hus 11–15. Vill du boka ändå?',code:'OVERLAPPING_BOOKING'})}:{ok:true,json:async()=>fixture}}});
  vm.runInContext(readFileSync(new URL('./public/presence.js',import.meta.url),'utf8')+'\n'+readFileSync(new URL('./public/schedule-view.js',import.meta.url),'utf8')+'\n'+readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),context);
  const staffingCases=vm.runInContext(`(()=>{const now=new Date(2030,4,10,12),s={date:'2030-05-11',start:'08:00',booked:1,minimum_staff:2,cancelled:0};return [needsStaffing(s,now),needsStaffing({...s,booked:2},now),needsStaffing({...s,cancelled:1},now),needsStaffing({...s,date:'2030-05-10',start:'11:00'},now),needsStaffing({...s,date:'2030-05-18'},now),needsStaffing({...s,date:'2030-05-17',start:'12:00'},now),needsStaffing({...s,date:'2030-05-17',start:'12:01'},now)]})()`,context);
  assert.deepEqual(Array.from(staffingCases),[true,false,false,false,false,true,false]);
 
- fixture.booking_settings={recommended_limit:8,revision:0};vm.runInContext("state=fixture;view='admin';render()",context);assert.match(elements.get('#app').innerHTML,/Bokningsrekommendation/);assert.match(elements.get('#app').innerHTML,/name="recommended_limit"[^>]*value="8"/);assert.match(elements.get('#app').innerHTML,/Volontärer att följa upp/);assert.equal((elements.get('#app').innerHTML.match(/<details class="admin-section"/g)||[]).length,12);assert.doesNotMatch(elements.get('#app').innerHTML,/Gör till admin/);assert.match(elements.get('#app').innerHTML,/Födelsedagar/);assert.match(vm.runInContext('homePage()',context),/dina pass inom nästa dygn/);assert.doesNotMatch(vm.runInContext('schedulePage()',context),/home-heading|home-news-heading|door-code-value|introduction-progress|dina pass inom nästa dygn|Första söndagen i månaden/);
+ fixture.booking_settings={recommended_limit:8,revision:0};vm.runInContext("state=fixture;view='admin';render()",context);assert.match(elements.get('#app').innerHTML,/Bokningsrekommendation/);assert.match(elements.get('#app').innerHTML,/name="recommended_limit"[^>]*value="8"/);assert.match(elements.get('#app').innerHTML,/Volontärer att följa upp/);assert.equal((elements.get('#app').innerHTML.match(/<details class="admin-section"/g)||[]).length,14);assert.doesNotMatch(elements.get('#app').innerHTML,/Gör till admin/);assert.match(elements.get('#app').innerHTML,/Födelsedagar/);assert.match(vm.runInContext('homePage()',context),/dina pass inom nästa dygn/);assert.doesNotMatch(vm.runInContext('schedulePage()',context),/home-heading|home-news-heading|door-code-value|introduction-progress|dina pass inom nästa dygn|Första söndagen i månaden/);
  const priorityHtml=elements.get('#app').innerHTML,priorityNav=priorityHtml.match(/<nav[^>]*id="portal-navigation"[^>]*>[\s\S]*?<\/nav>/)[0];assert.ok(priorityNav.indexOf('data-view="mine"')<priorityNav.indexOf('data-view="staffing"'));assert.match(priorityNav,/id="nav-daily"/);assert.match(priorityNav,/id="nav-information"/);assert.match(priorityNav,/id="nav-administration"/);const groups=['admin-daily','admin-followup','admin-information','admin-tools','admin-personalisation'];for(let i=1;i<groups.length;i++)assert.ok(priorityHtml.indexOf('id="'+groups[i-1]+'"')<priorityHtml.indexOf('id="'+groups[i]+'"'));assert.ok(priorityHtml.indexOf('data-admin-section="engagement"')<priorityHtml.indexOf('data-admin-section="csv"'));assert.ok(priorityHtml.indexOf('data-admin-section="csv"')<priorityHtml.indexOf('data-admin-section="branding"'));assert.doesNotMatch(priorityHtml,/data-admin-section="backups"|data-admin-section="shelters"/);
  fixture.slots[0].mine=0;vm.runInContext("view='schedule';render()",context);assert.match(elements.get('#app').innerHTML,/Hantera pass<\/button><button class="self-book-card" data-self-book="5">Boka mig själv/);fixture.slots[0].mine=1;vm.runInContext("view='schedule';render()",context);assert.doesNotMatch(elements.get('#app').innerHTML,/data-self-book=/);vm.runInContext("view='admin';render()",context);
  vm.runInContext('memberForm()',context);assert.match(elements.get('#modal').innerHTML,/option value="admin"/);
- assert.doesNotMatch(elements.get('#app').innerHTML,/Skapa öppet hus/);assert.doesNotMatch(elements.get('#app').innerHTML,/data-admin-section="events"|data-action="new-event"/);assert.match(vm.runInContext('bulletinBoard()',context),/Skapa händelse/);vm.runInContext("view='members';render()",context);assert.doesNotMatch(elements.get('#app').innerHTML,/Lägg till volontärkonto|Skapa adminkonto/);assert.match(elements.get('#app').innerHTML,/Lägg till volontär/);assert.doesNotMatch(elements.get('#app').innerHTML,/data-role-user=|data-reset-password=|data-green-user=|data-user=/);vm.runInContext('memberProfile(2)',context);assert.match(elements.get('#modal').innerHTML,/Gör till admin/);assert.match(elements.get('#modal').innerHTML,/Senast på plats/);
+ assert.doesNotMatch(elements.get('#app').innerHTML,/Skapa öppet hus/);assert.match(elements.get('#app').innerHTML,/data-admin-section="events"/);assert.match(elements.get('#app').innerHTML,/data-action="bulk-mail"/);assert.match(vm.runInContext('bulletinBoard()',context),/Skapa händelse/);vm.runInContext("view='members';render()",context);assert.doesNotMatch(elements.get('#app').innerHTML,/Lägg till volontärkonto|Skapa adminkonto/);assert.match(elements.get('#app').innerHTML,/Lägg till volontär/);assert.doesNotMatch(elements.get('#app').innerHTML,/data-role-user=|data-reset-password=|data-green-user=|data-user=/);vm.runInContext('memberProfile(2)',context);assert.match(elements.get('#modal').innerHTML,/Gör till admin/);assert.match(elements.get('#modal').innerHTML,/Senast på plats/);
  vm.runInContext("eventForm()",context);assert.match(elements.get('#modal').innerHTML,/Veterinärbesök/);assert.match(elements.get('#modal').innerHTML,/value="event"/);
  vm.runInContext("memberForm(undefined,'admin')",context);assert.match(elements.get('#modal').innerHTML,/value="admin" selected/);
  vm.runInContext('resetUserPassword(2)',context);assert.match(elements.get('#modal').innerHTML,/Byt lösenord för Volontär/);assert.match(elements.get('#modal').innerHTML,/name="confirm"/);assert.match(elements.get('#modal').innerHTML,/Alla inloggningar/);
@@ -578,16 +602,17 @@ assert.match(elements.get('#app').innerHTML,/Prenumerera på mina pass/);
 });
 
 test('Gmail-inställningar: kryptering, beständighet, testmejl och säkra fel',async()=>{
- const dataDir=mkdtempSync(path.join(tmpdir(),'katthem-mail-test-')),password='abcdefghijklmnop',messages=[],options=[];
+ const dataDir=mkdtempSync(path.join(tmpdir(),'katthem-mail-test-')),password=smtpFixture,messages=[],options=[];
  const fakeTransport=opts=>{options.push(opts);return {sendMail:async message=>{messages.push(message)},close(){}}};
  const config={dataDir,defaultUrl:'https://katthem.example.se',production:true,createTransport:fakeTransport};
  try{
   const service=createEmailSettings(config);assert.equal(service.status().configured,false);
   assert.throws(()=>service.save({gmail_address:'test@gmail.com',app_password:'short',app_url:'https://katthem.example.se',enabled:true}),/16/);
   assert.throws(()=>service.save({gmail_address:'test@gmail.com',app_password:password,app_url:'http://katthem.example.se',enabled:true}),/HTTPS/);
-  const saved=service.save({gmail_address:'test@gmail.com',app_password:'abcd efgh ijkl mnop',app_url:'https://katthem.example.se',enabled:false});assert.equal(saved.password_saved,true);assert.equal(service.status().configured,false);
+  const saved=service.save({gmail_address:'test@gmail.com',app_password:smtpFixture.match(/.{4}/g).join(' '),app_url:'https://katthem.example.se',enabled:false});assert.equal(saved.password_saved,true);assert.equal(service.status().configured,false);
   assert.ok(!readFileSync(path.join(dataDir,'email-settings.json'),'utf8').includes(password));assert.equal(readFileSync(path.join(dataDir,'email-secret.key')).length,32);
   await service.test('recipient@example.se');assert.equal(messages.length,1);assert.equal(options[0].host,'smtp.gmail.com');assert.equal(options[0].secure,true);assert.equal(options[0].port,465);assert.equal(options[0].auth.pass,password);assert.equal(messages[0].to,'recipient@example.se');
+  assert.match(messages[0].text,/No-reply: Det här mejlet kan inte besvaras/);
   const restarted=createEmailSettings(config);restarted.save({gmail_address:'test@gmail.com',app_password:'',app_url:'https://katthem.example.se',enabled:true});assert.equal(restarted.status().configured,true);
   const beforeLocal=messages.length;await restarted.send({to:'TEMP@KATTHEM.LOCAL',subject:'Lokal',text:'Ska inte skickas'});await restarted.test('test@katthem.local');assert.equal(messages.length,beforeLocal);
   await restarted.send({to:'recipient@example.se',subject:'Påminnelse',text:'Ditt pass börjar snart',key:'reminder-test',attachments:[{filename:'test.csv',content:'id;namn',contentType:'text/csv; charset=utf-8'}]});assert.equal(messages.length,2);assert.ok(messages[1].messageId);assert.equal(messages[1].attachments[0].filename,'test.csv');assert.equal(messages[1].attachments[0].content,'id;namn');const csvSettings=restarted.save({gmail_address:'test@gmail.com',app_password:'',app_url:'https://katthem.example.se',enabled:true,csv_enabled:true,csv_interval:'monthly'});assert.equal(csvSettings.csv_enabled,true);assert.equal(csvSettings.csv_interval,'monthly');assert.equal(createEmailSettings(config).settings().csv_enabled,true);assert.throws(()=>restarted.save({gmail_address:'test@gmail.com',app_password:'',app_url:'https://katthem.example.se',enabled:false,csv_enabled:true}),/Aktivera Gmail/);

@@ -277,7 +277,12 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     if(!p?.global)fail('Endast superadmin kan ändra säkerheten för det publika schemat.',403);if(req.method!=='PUT')fail('Metoden stöds inte.',405);const result=displays.security(target,json(payload));audit.record({home:target,actor:p,action:result.security_enabled?'display.security.enabled':'display.security.disabled',details:{}});return send(result);
    }
    if(url.pathname==='/api/portal/display/device'){
-    if(!p?.global)fail('Endast superadmin kan godkänna eller återkalla en visningsdator.',403);if(!['POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);limitRate('device-approve:'+p.source+':'+p.user_id,20);const result=displays.bind(target,json(payload),req.method==='DELETE');audit.record({home:target,actor:p,action:req.method==='POST'?'display.device.approved':'display.device.revoked',details:{}});return send(result);
+    if(!p?.global)fail('Endast superadmin kan hantera en visningsdator.',403);
+    if(!['POST','DELETE','PATCH'].includes(req.method))fail('Metoden stöds inte.',405);
+    limitRate('device-approve:'+p.source+':'+p.user_id,20);
+    const fields=json(payload),result=req.method==='PATCH'?displays.renameDevice(target,fields):displays.bind(target,fields,req.method==='DELETE');
+    const actions={POST:'display.device.approved',DELETE:'display.device.revoked',PATCH:'display.device.renamed'};
+    audit.record({home:target,actor:p,action:actions[req.method],details:{}});return send(result);
    }
    if(url.pathname==='/api/presence/access'){
     if(!p)fail('Logga in för att fortsätta.',401);if(!access(p,target))fail('Du saknar åtkomst till katthemmet.',403);if(req.method!=='POST')fail('Metoden stöds inte.',405);limitRate('presence-access:'+p.token,30);const fields=json(payload);if(!fields||Object.keys(fields).some(k=>k!=='token'))fail('Skanna QR-koden på skärmen.',403);const w=await worker(target),module=w.db.prepare('SELECT enabled,revision FROM presence_settings WHERE id=1').get();if(!module?.enabled)fail('Närvaromodulen är avstängd.',404);const expires_at=presenceGrants.grant(p.token,target,fields.token,module);return send({expires_at});
@@ -297,6 +302,25 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const request=async(home,action,data)=>{if(!['admin','superadmin'].includes(access(p,home)))fail('Du saknar adminbehörighet i katthemmet.',403);const w=await worker(home),session=await localSession(p,home);const response=await fetch(w.address+'/api/users/'+action,{method:'POST',headers:{'x-portal-secret':secret,'x-portal-origin':origin,'content-type':'application/json',cookie:'session='+session},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)fail(result.error||'Importen kunde inte slutföras.',response.status);return result};
     if(url.pathname.endsWith('import-preview'))return send((await previewShelterImport(fields,context,request)).preview);
     const result=await executeShelterImport(fields,context,request);for(const home of result.results)if(home.imported)audit.record({home:home.shelter_id,actor:p,action:'volunteers.imported',details:{imported:home.imported}});return send(result);
+   }
+   const purgeRoute=url.pathname.match(/^\/api\/portal\/engagements\/(\d+)\/purge$/);
+   if(purgeRoute&&req.method==='POST'){
+    if(!p)fail('Logga in för att fortsätta.',401);
+    if(!p.global)fail('Endast superadmin kan gallra direkt.',403);
+    if(!house(target))fail('Katthemmet finns inte.',404);
+    const fields=json(payload),id=Number(purgeRoute[1]),local=await worker(target);
+    const account=local.db.prepare('SELECT email,role FROM users WHERE id=?').get(id);
+    if(!account)fail('Kontot finns inte.',404);
+    if(!['volunteer','coordinator'].includes(account.role))fail('Administratörsuppdrag måste hanteras före gallring.',409);
+    let email=account.email;
+    if(/^portal-[a-f0-9]{32}@access\.invalid$/.test(email)){
+     const link=registry.prepare('SELECT source,user_id FROM shadows WHERE target=? AND local_id=?').get(target,id);
+     if(link)email=(await worker(link.source)).db.prepare('SELECT email FROM users WHERE id=?').get(link.user_id)?.email||email;
+    }
+    if(typeof fields.confirm_email!=='string'||fields.confirm_email.trim().toLowerCase()!==email.toLowerCase())fail('Skriv personens e-postadress för att bekräfta gallringen.');
+    lifecycle.purgeEnded(target,id,fields.revision);
+    audit.record({home:target,actor:p,action:'engagement.purged',details:{}});
+    return send({ok:true});
    }
    if(/^\/api\/portal\/coordinators\/\d+$/.test(url.pathname)&&req.method==='PATCH'){
     if(!p)fail('Logga in för att fortsätta.',401);

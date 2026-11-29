@@ -32,24 +32,33 @@ export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now
   const ended_at=p.status==='ended'?(s.status==='ended'?s.ended_at:now()):null;
   return {status:p.status,review_at,ended_at,purge_after:ended_at===null?null:addMonths(ended_at,3),warning_at:ended_at===null?null:Math.min(addMonths(ended_at,2)+14*86400000,addMonths(ended_at,3))};
  }
- function purge(){
-  for(const h of houses())for(const row of service(h.id).due()){
-   const db=workers.get(h.id).db,e=service(h.id),links=cluster(h.id,row.user_id);
-   const others=links.filter(x=>x.home!==h.id||x.id!==row.user_id).filter(x=>{const s=service(x.home).get(x.id);return s&&s.status!=='purged'});
-   const anchor=!registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(h.id,row.user_id)&&!registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(h.id,row.user_id);
+ function eraseEnded(home,row,immediate=false){
+   const db=workers.get(home).db,e=service(home),links=cluster(home,row.user_id);
+   const others=links.filter(x=>x.home!==home||x.id!==row.user_id).filter(x=>{const s=service(x.home).get(x.id);return s&&s.status!=='purged'});
+   const anchor=!registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(home,row.user_id)&&!registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(home,row.user_id);
    const keepIdentity=new Set(anchor&&others.length?[row.user_id]:[]);
    // Retain only anonymous totals when a continuing volunteer still needs their experience count.
-   const person=registry.prepare('SELECT person FROM volunteer_lineage WHERE home=? AND user_id=?').get(h.id,row.user_id)?.person;
+   const person=registry.prepare('SELECT person FROM volunteer_lineage WHERE home=? AND user_id=?').get(home,row.user_id)?.person;
    const completedRows=db.prepare('SELECT s.date,s.end,s.kind FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0').all(row.user_id).filter(s=>new Date(s.date+'T'+s.end)<=now()),completed=completedRows.length,greenCompleted=completedRows.filter(s=>s.kind!=='event').length;
    db.prepare('ATTACH DATABASE ? AS lifecycle_registry').run(registry.location());
    try{db.exec('PRAGMA secure_delete=ON;PRAGMA lifecycle_registry.secure_delete=ON;BEGIN IMMEDIATE');try{
-    const fresh=e.get(row.user_id);if(fresh.status!=='ended'||fresh.purge_after>now()||fresh.held){db.exec('COMMIT');continue}
+    const fresh=e.get(row.user_id);
+    if(immediate){
+     if(fresh?.status!=='ended'||fresh.revision!==row.revision)fail('Engagemanget har ändrats eller är inte avslutat. Öppna profilen igen.',409);
+     if(fresh.held)fail('Kontot har ett gallringsundantag eller ett administratörsuppdrag.',409);
+     if(e.pending([row.user_id]).length)fail('Hantera kommande och pågående pass före gallring.',409);
+    }else if(fresh?.status!=='ended'||fresh.purge_after>now()||fresh.held){db.exec('COMMIT');return}
     e.erase([row.user_id],{keepIdentity});
     if(person&&others.length)db.prepare('INSERT INTO lifecycle_registry.volunteer_credits(person,completed,green_completed) VALUES(?,?,?) ON CONFLICT(person) DO UPDATE SET green_completed=COALESCE(green_completed,completed)+excluded.green_completed,completed=completed+excluded.completed').run(person,completed,greenCompleted);
-    db.prepare('DELETE FROM lifecycle_registry.shadow_profile_sync WHERE (source=? AND user_id=?) OR (target=? AND user_id IN (SELECT user_id FROM lifecycle_registry.shadows WHERE target=? AND local_id=?))').run(h.id,row.user_id,h.id,h.id,row.user_id);
+    db.prepare('DELETE FROM lifecycle_registry.shadow_profile_sync WHERE (source=? AND user_id=?) OR (target=? AND user_id IN (SELECT user_id FROM lifecycle_registry.shadows WHERE target=? AND local_id=?))').run(home,row.user_id,home,home,row.user_id);
     db.exec('COMMIT');
    }catch(error){db.exec('ROLLBACK');throw error}}finally{db.exec('DETACH DATABASE lifecycle_registry')}
-  }
+ }
+ function purgeEnded(home,id,revision){
+  eraseEnded(home,{user_id:id,revision},true);
+ }
+ function purge(){
+  for(const h of houses())for(const row of service(h.id).due())eraseEnded(h.id,row);
   // Sweep on every run as well: an interruption after the per-home commit must not leave an auth anchor behind.
   const visited=new Set();
   for(const h of houses())for(const r of workers.get(h.id).db.prepare("SELECT user_id FROM engagements WHERE status='purged'").all()){
@@ -69,6 +78,6 @@ export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now
   }
  }
 
- return {update,purge,cluster};
+ return {update,purge,purgeEnded,cluster};
 }
 import {addMonths} from './engagement.mjs';

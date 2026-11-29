@@ -82,6 +82,12 @@ Appen kontrollerar varje minut och vid start efter bokningar inom 24 timmar. En 
 
 Tekniska referenser: [Resend Send Email](https://resend.com/docs/api-reference/emails/send-email) och [idempotensnycklar](https://resend.com/docs/dashboard/emails/idempotency-keys).
 
+### Massutskick och no-reply
+
+Admin och superadmin kan öppna **Administration → Uppföljning och kontakt → Massutskick**. Urvalet gäller aktiva konton i det valda katthemmet. Filtrera på kategori, sök på namn eller e-post och välj enskilda personer eller alla visade. Läs igenom meddelandet och mottagarna innan utskicket köas. Varje mottagare får ett separat mejl via katthemmets inställda e-postleverantör. Lokala konton och interna åtkomstalias kan inte väljas. En ändrad adress eller inaktiverat konto hoppas över vid utskick. Nedstängning mitt under leverans kan ge obekräftad status. Sådana försök skickas inte om automatiskt.
+
+Alla utskick från portalen har en no-reply-rad i texten. Gmail och Resend använder fortsatt den konfigurerade avsändaradressen.
+
 ## Extra händelser, till exempel veterinärbesök
 
 Admin skapar en händelse under Administration → Skapa händelse med namn, datum, start, slut och information. Händelsen visas i veckoschemat och i listan Händelser under Administration. Volontärer kan boka sig och admin kan boka åt andra. Skapa admin och Gör till admin finns kvar.
@@ -113,8 +119,6 @@ De ursprungliga automatiska passen 08–10 och 17–19 uppdateras en gång vid s
 Båda rollerna får hantera schema, bokningar, händelser, volontärer och lokala prototyper för kattinfo och medlemmar. Endast superadmin får skapa administratörer eller superadministratörer, ändra behörigheter, hantera administratörskonton och deras lösenord samt läsa eller ändra e-postinställningar. Admin kan skapa och hantera volontärkonton och byta volontärers lösenord. Undantaget från den generella rollhanteringen är samordnare: både admin och superadmin kan utse och ta bort samordnare via profilens särskilda knapp i ett katthem där de är administratörer. Båda kan starta en påminnelsekontroll utan att ändra e-postinställningar. Eget lösenord byts under Mitt konto; egen roll eller aktivering kan inte ändras i kontolistan.
 
 En ny databas får ett lokalt startkonto med rollen superadmin. För en befintlig installation utan aktiv superadmin kan BOOTSTRAP_SUPERADMIN_EMAIL sättas till ett befintligt aktivt kontos e-postadress vid start; kontot befordras och gamla sessioner avslutas. Adressen väljs aldrig automatiskt. Ta därefter bort miljövariabeln. Den publicerade installationen ändras inte av lokala rolländringar.
-
-Version 0.2.003 innehåller en engångsuppgradering av det befintliga aktiva kontot daniel@staahlis.se till superadmin. Kontots lösenord ändras inte; tidigare sessioner avslutas. Uppgraderingen skapar inget konto om adressen saknas. Alla admins och superadmins grönmarkeras automatiskt.
 
 
 ## Version 0.2.004 – löpande schema och volontärstöd
@@ -248,6 +252,8 @@ Befintlig data ligger kvar orörd i det ursprungliga hemmet Huskvarna. Katthemst
 Inloggningen väljer det ordinarie hemmet. Tilldelad styrelse/admin använder sitt ordinarie lösenord och kan växla mellan tilldelade hem. För ett annat hem skapas en separat åtkomstidentitet med lokal bokningshistorik. Gemensamma profilfält hämtas från ordinarie kontots profil. Den kan inte användas för separat inloggning; åtkomsten kontrolleras mot ursprungskontot och tilldelningarna vid varje anrop. Ändringar i en annan persons uppdrag i ett hem ger inte åtkomst till fler hem. Återkallad åtkomst spärrar även den tilldelade identitetens kalenderprenumeration, medan historik behålls. Avstängning av ursprungskontot stoppar åtkomst till alla dess hem.
 
 I volontärlistan och i den öppnade profilen visar Kopplade katthem vilka andra hem som har en tilldelning, ett ordinarie konto eller en historikkoppling. Du kan söka på katthemmets namn i listan. Återkallad åtkomst och tidigare flyttar kan lämna kvar länkar som fortfarande spärrar direkt radering. Tilldelningar hanteras via Hantera katthem och åtkomst. Engagemang och status används för kopplade konton.
+
+Superadmin kan välja **Gallra direkt** under **Engagemang och status** i en avslutad profil. Bekräfta med personens e-postadress. Åtgärden använder samma gallring som den schemalagda körningen och gäller det valda katthemmet, även när profilen har en historikkoppling. Bokningar som pågår eller ligger framåt i tiden, administratörsuppdrag och gallringsundantag spärrar åtgärden. Kontouppgifter som krävs för åtkomst i ett annat katthem kan behöva sparas.
 
 Fullständig backup: stoppa portalen och kopiera hela DATA_DIR, inklusive shelters.sqlite, katthem.sqlite, shelters/ och varje hems e-postfiler/nycklar. En CSV-export gäller bara valt hem och innehåller inte central behörighetskonfiguration. Kör en portal per datamapp, inte flera repliker. Vid första uppgraderingen behöver tidigare inloggade logga in på nytt. Inga ytterligare katthem eller personliga tilldelningar skapas utan att superadmin gör det i gränssnittet.
 
@@ -500,6 +506,8 @@ Under **Mitt konto → Min profil** kan volontären själv lägga in sitt födel
 ## Version 0.6.032 – skyddad visningsdator och kortlivad QR-incheckning
 Visningslänken behöver nu en godkänd webbläsare. Öppna den fullständiga länken på katthemmets dator, kontrollera dess registreringskod och låt **SA** godkänna koden i **Administration → Visningsskärm för schemat → Hantera visningslänk → Godkänd visningsdator**. Koden gäller tio minuter. En godkänd webbläsare per katthem kan vara aktiv åt gången; SA kan ersätta eller återkalla den. Admin kan fortfarande skapa/återkalla länken men inte godkänna webbläsare. **Äldre länkar måste registreras efter uppgraderingen**. Skapa ny länk återkallar befintlig enhet och dess mobilbehörigheter.
 
+Under **Godkänd visningsdator** kan SA ange ett valfritt **Visningsnamn**, till exempel *Värnamo – schemadator*. Spara visningsnamn ändrar etiketten på en godkänd webbläsare utan ny registrering. Namnet visas i administrationen. Åtkomsten styrs fortsatt av webbläsarens godkännande.
+
 Godkännandet använder en slumpad 256-bitars webbläsarnyckel i HttpOnly/SameSite=Strict-cookie, Secure och __Host-prefix i produktion. Endast hash lagras i registret. Nyckeln gäller upp till ett år. Länk utan cookie, fel katthem och återkallad webbläsare ger ingen schemaåtkomst och kan inte bekräfta från skärmen. Rensad cookie, annan webbläsare eller återställning från säkerhetskopia kräver ny registrering. Skyddet binder till webbläsarprofilen, inte fysisk hårdvara; det skyddar inte mot kopiering av en hel profil eller fysisk åtkomst till en redan godkänd dator.
 
 När närvaromodulen är aktiv genererar den godkända skärmen en signerad QR-kod per minut. Koden upphör vid nästa minutgräns, skickas i URL-fragment och är bunden till katthem, godkänd enhet, dess revision och modulens revision. Ändrade koder, fel katthem, gammal minut, modulavstängning/återaktivering och återkallad enhet nekas. Skärmen döljer utgången QR och hämtar en ny kod automatiskt.
@@ -730,6 +738,9 @@ Sök i manualen filtrerar och öppnar avsnitt som matchar alla angivna ord i rub
 Admin skapar eller ändrar händelser under Anslagstavla → Händelser. Beskrivning, datum och tid delas mellan startsidans Kommande händelser och veckoschemat (märkt Event). Ange 1–500 personer som behövs och valfritt deltagartak. Taket är en hård gräns som kontrolleras i bokningstransaktionen; utan tak gäller ingen allmän bokningsrekommendation för händelser. Ett tak måste vara minst behovet och antalet befintliga bokningar. Ändringar behåller deltagarna. Vanliga pass påverkas inte.
 
 ### Gemensamma event och eventansvar
+
+Öppna **Administration → Händelser → Skapa händelse för flera katthem**. Alla katthem där administratören har behörighet är förvalda. Välj **Redigera händelse** på en befintlig gemensam händelse för att uppdatera den i alla deltagande hem.
+
 Gemensamma event lagras en gång i portalregistret (`shared_events`, `shared_event_bookings`) med kanonisk kontoidentitet (hemmakatthem + användar-id). SA och admin i samtliga deltagande hem kan skapa event och tilldela aktiva eventansvariga. Tilldelningen gäller bara eventet; den skapar inga adminroller eller åtkomstbidrag till andra hem. Eventansvariga hanterar information, deltagare och inställning av sina event. SA har alltid åtkomst. En valfri fördelning mellan hem är en målsättning, inte en kvot.
 
 Event visas på deltagande hems startsida, inloggade veckoschema och begränsade schemavisning, samt i Mina bokningar och den samlade kalenderexporten. Den publika schemavisningen följer hemmets inställning för förnamn och visar inga konto-id, kontaktuppgifter eller administrationsåtgärder. Gemensamma event har ingen närvaroknapp. Bokning är unik per kanonisk identitet. Deltagartak och sista vuxen kontrolleras under en gemensam skrivtransaktion. Okänd ålder tillåts men räknas inte som vuxen. Egna avbokningar stängs 24 timmar före start; eventansvarig kan hjälpa till senare. Introduktionsgränsen inkluderar gemensamma event. Överlappande pass och event kräver bekräftelse.
@@ -808,3 +819,6 @@ Listkorten visar namn, roll, katthem, status och genomförda pass. Styrelsens ko
 I denna uppdatering ändras framtida aktiva automatiska volontärsträffar en gång till 15:30–16:30 i respektive katthem. Datum, deltagare och information bevaras; inställda och påbörjade tillfällen lämnas kvar. Nya träffar får samma tid. Senare adminändringar sparas och skrivs inte över vid omstart. Den uttryckligen begärda engångsflytten behåller deltagarna även om deras andra pass överlappar; senare serieändringar har överlappskontroll.
 
 Manuella namn som senare ersätts av en kontobokning behöver tas bort manuellt för att inte dubbelräknas. Systemet försöker inte identifiera eller grönmarkera någon utifrån namntexten.
+
+
+Filtret **Intro pågår** visar aktiva volontärer och samordnare med pågående introduktion. Formulären använder samma fältavstånd och gruppindelning som profilformuläret.

@@ -22,6 +22,7 @@ import http from 'node:http';
 import {createMembers} from './members.mjs';
 import { isAdmin,isSuperAdmin,isCoordinator,canManageBookings,canManageAccount,isGreen,summarizeVolunteerStatus,manualParticipants } from './roles.mjs';
 import { upgradeDefaultShifts } from './schedule-upgrade.mjs';
+import {createBulkMail} from './bulk-mail.mjs';
 import { createEmailSettings, emailSettingsStore } from './email-settings.mjs';
 import { isInactive,createActivitySettings,createActivityFollowup } from './activity.mjs';
 import { createReminders } from './reminders.mjs';
@@ -141,14 +142,6 @@ function ensureOpenHouse(){
  db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e}
 }
 ensureOpenHouse();
-// One-time assignment explicitly requested by the account owner.
-if(!process.env.EMPTY_SHELTER&&!db.prepare('SELECT name FROM migrations WHERE name=?').get('superadmin-daniel-20261024')){
- db.exec('BEGIN IMMEDIATE');try{
- const selected=db.prepare('SELECT id FROM users WHERE email=? AND active=1').get('daniel@staahlis.se');
- if(selected){db.prepare("UPDATE users SET role='superadmin' WHERE id=?").run(selected.id);db.prepare('DELETE FROM sessions WHERE user_id=?').run(selected.id)}
- db.prepare('INSERT INTO migrations VALUES(?)').run('superadmin-daniel-20261024');db.exec('COMMIT');
- }catch(e){db.exec('ROLLBACK');throw e}
-}
 db.exec('CREATE TABLE IF NOT EXISTS gmail_settings(id INTEGER PRIMARY KEY CHECK(id=1),value TEXT NOT NULL,revision INTEGER NOT NULL)');
 const emailStore=emailSettingsStore(db);
 const emailSettings=createEmailSettings({store:emailStore,dataDir,defaultUrl:appOrigin||process.env.PORTAL_PUBLIC_URL||'http://127.0.0.1:'+String(process.env.PORT||3080),production,fallback:{apiKey:process.env.RESEND_API_KEY,from:process.env.EMAIL_FROM,appUrl:appOrigin}});
@@ -217,6 +210,21 @@ function scheduleGreenIds(counts){
 function volunteerStatusRows(counts=completedCounts()){
  return db.prepare("SELECT u.id,u.role,u.green_manual,EXISTS(SELECT 1 FROM member_profiles m WHERE m.user_id=u.id AND m.board_role<>'none' AND m.status NOT IN ('ended','paused')) board_member FROM users u WHERE u.active=1").all().flatMap(u=>{const e=engagements.get(u.id);if(e?.status!=='active')return [];return [{id:u.id,administrative:Boolean(isAdmin(u)||u.board_member),green:isGreen(u,counts.green.get(u.id)||0,e.checklist_complete),introduction_completed:Boolean(e.introduction_completed)}]});
 }
+function bulkMailRecipients(id){
+ const sql="SELECT u.id,u.name,u.email,u.role,u.green_manual,m.board_role,m.animal_care_trained FROM users u JOIN engagements e ON e.user_id=u.id LEFT JOIN member_profiles m ON m.user_id=u.id WHERE u.active=1 AND e.status='active'";
+ const rows=id===undefined?db.prepare(sql+' ORDER BY u.name,u.id').all():db.prepare(sql+' AND u.id=?').all(id);
+ const counts=id===undefined?completedCounts():null;
+ return rows.flatMap(u=>{
+  const email=u.email.trim();
+  if(Buffer.byteLength(email)>254||!/^[^\s<>@,;()\x22\x5c]+@[^\s<>@,;()\x22\x5c]+\.[^\s<>@,;()\x22\x5c]+$/.test(email)||/\.(local|invalid)$/i.test(email))return [];
+  if(id!==undefined)return [{id:u.id,email}];
+  const engagement=engagements.get(u.id),board=Boolean(u.board_role&&u.board_role!=='none'),volunteer=!isAdmin(u)&&!board;
+  const green=isGreen(u,counts.green.get(u.id)||0,engagement.checklist_complete);
+  const categories=[...(board?['board']:[]),...(isAdmin(u)?['admin']:[]),...(volunteer?['volunteer']:[]),...(u.role==='coordinator'?['coordinator']:[]),...(u.animal_care_trained?['trained']:[]),...(volunteer&&green?['green']:[]),...(volunteer&&!green?[engagement.introduction_completed?'introduced':'intro']:[])];
+  return [{id:u.id,name:u.name,email,categories}];
+ });
+}
+const bulkMail=createBulkMail(db,{provider:emailSettings,recipients:bulkMailRecipients});
 const volunteerStatusTotals=summarizeVolunteerStatus;
 function snapshot(user){
  if(requiresPasswordChange(user))return {password_change_required:true,user:{id:user.id,name:user.name,email:user.email,role:user.role,must_change_password:true},branding:branding.get()};
@@ -506,6 +514,13 @@ const server=http.createServer(async(req,res)=>{
   db.prepare('UPDATE volunteer_info SET location=? WHERE id=1').run(...fields.map(k=>p[k].trim()));return send(snapshot(user));
  }
  if(url.pathname.startsWith('/api/email-settings')&&!isSuperAdmin(user))fail('Endast superadmin får hantera e-postinställningar.',403);
+ if(url.pathname==='/api/bulk-mail'&&req.method==='GET')return send({recipients:bulkMailRecipients(),configured:emailSettings.status().configured});
+ if(url.pathname==='/api/bulk-mail'&&req.method==='POST'){
+  const result=bulkMail.enqueue(await body(req,350000));
+  void bulkMail.run().catch(()=>console.error('Massutskicket kunde inte behandlas i bakgrunden.'));
+  return send(result,202);
+ }
+ if(/^\/api\/bulk-mail\/[0-9a-f-]+$/.test(url.pathname)&&req.method==='GET')return send(bulkMail.status(url.pathname.split('/').pop()));
  if(url.pathname==='/api/email-settings'&&req.method==='GET')return send({...emailSettings.settings(),revision:emailStore.revision(),csv_export_status:csvExports.status()});
  if(url.pathname==='/api/email-settings'&&req.method==='PUT'){const p=await body(req);emailSettings.save(p);csvExports.configure();return send({...emailSettings.settings(),revision:emailStore.revision(),csv_export_status:csvExports.status()})}
  if(url.pathname==='/api/email-settings/csv-send'&&req.method==='POST')return send(await csvExports.run({force:true}));
@@ -629,7 +644,7 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type',file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'text/javascript; charset=utf-8');res.end(req.method==='HEAD'?undefined:content??readFileSync(path.join(root,'public',file)));
  }catch(e){if(!e.status)console.error(e);send({error:e.status?e.message:'Ett oväntat fel inträffade.',code:e.status?e.code:undefined},e.status||500)}
 });
-async function maintenance(){presence.purge();schedule.ensure();ensureOpenHouse();await Promise.all([reminders.run(),notifications.run(),csvExports.run(),passwordReset.runWelcome(),activityFollowup.run()])}
+async function maintenance(){presence.purge();schedule.ensure();ensureOpenHouse();await Promise.all([reminders.run(),notifications.run(),csvExports.run(),passwordReset.runWelcome(),activityFollowup.run(),bulkMail.run()])}
 const reminderTimer=setInterval(()=>maintenance().catch(()=>console.error('Bakgrundskörning misslyckades.')),60000);reminderTimer.unref();
 maintenance().catch(()=>console.error('Bakgrundskörning misslyckades.'));
 server.listen(Number(process.env.PORT||3080),host,()=>console.log(`Katthemmet: http://${host}:${server.address().port}`));

@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer';
 import {randomBytes,createCipheriv,createDecipheriv,createHash} from 'node:crypto';
 import {existsSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
 import path from 'node:path';
+export const noReplyText=text=>text+'\n\nNo-reply: Det här mejlet kan inte besvaras. Kontakta katthemmet via ordinarie kontaktvägar.';
 const invalid=message=>{throw Object.assign(new Error(message),{status:400})};
 const validEmail=value=>typeof value==='string'&&value.length<=254&&/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value);
 // Keep the old file intact until the replacement succeeds. Windows scanners can
@@ -46,7 +47,7 @@ export function createEmailSettings({store,dataDir,defaultUrl='',production=fals
   if(!saved?.secret)invalid('Spara Gmail-adress och applösenord innan du testar.');
   let transport;
   try{transport=createTransport({host:'smtp.gmail.com',port:465,secure:true,auth:{user:saved.gmail_address,pass:decrypt(saved.secret)},connectionTimeout:10000,greetingTimeout:10000,socketTimeout:15000,logger:false,debug:false,disableFileAccess:true,disableUrlAccess:true});
-   await transport.sendMail({from:{name:'Katthemmet',address:saved.gmail_address},to:message.to,subject:message.subject,text:message.text,...(message.attachments?{attachments:message.attachments.map(a=>({filename:a.filename,content:a.content,contentType:a.contentType}))}:{}),...(message.key?{messageId:'<'+createHash('sha256').update(message.key).digest('hex')+'@katthem.local>'}:{})});
+   await transport.sendMail({from:{name:'Katthemmet (no-reply)',address:saved.gmail_address},to:message.to,subject:message.subject,text:noReplyText(message.text),...(message.attachments?{attachments:message.attachments.map(a=>({filename:a.filename,content:a.content,contentType:a.contentType}))}:{}),...(message.key?{messageId:'<'+createHash('sha256').update(message.key).digest('hex')+'@katthem.local>'}:{})});
   }catch(e){throw Object.assign(new Error(e.code==='EAUTH'?'Gmail nekade inloggningen. Kontrollera adress, tvåstegsverifiering och applösenord.':'Kunde inte skicka via Gmail. Kontrollera inställningarna och försök igen.'),{status:502})}
   finally{transport?.close?.()}
  }
@@ -54,7 +55,7 @@ export function createEmailSettings({store,dataDir,defaultUrl='',production=fals
   if(isLocalAccount(message.to))return {skipped:true};
   if(!status().configured)invalid('E-postpåminnelser är inte aktiverade.');
   if(read())return gmailSend(message);
-  const response=await fetchImpl('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+fallback.apiKey,'Content-Type':'application/json','Idempotency-Key':message.key},body:JSON.stringify({from:fallback.from,to:[message.to],subject:message.subject,text:message.text}),signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('E-posttjänsten svarade '+response.status);
+  const response=await fetchImpl('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+fallback.apiKey,'Content-Type':'application/json','Idempotency-Key':message.key},body:JSON.stringify({from:fallback.from,to:[message.to],subject:message.subject,text:noReplyText(message.text)}),signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('E-posttjänsten svarade '+response.status);
  }
  async function test(to){if(!validEmail(to))invalid('Ange en giltig mottagaradress för testmejlet.');await gmailSend({to,subject:'Testmejl från Katthemmet',text:'E-postinställningarna fungerar. Detta är ett testmejl från Katthemmet.'});return {ok:true}}
  return {settings,status,save,send,test,appUrl:()=>read()?.app_url||fallback.appUrl||defaultUrl};
