@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {scryptSync} from 'node:crypto';
+import {createPortal} from './portal.mjs';
+
+test('Inställda pass: lokal behörighet, historik, dolda listor och ingen återgenerering',{timeout:90000},async()=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'archived-slots-')),password='ArchivePreview123!',hash='salt:'+scryptSync(password,'salt',64).toString('hex'),seed=new DatabaseSync(path.join(dir,'katthem.sqlite'));seed.exec('CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT,active INTEGER DEFAULT 1)');for(const [id,role] of [[1,'superadmin'],[2,'admin'],[3,'volunteer'],[4,'coordinator']])seed.prepare('INSERT INTO users VALUES(?,?,?,?,?,1)').run(id,'Person '+id,'person'+id+'@test.local',hash,role);seed.close();let portal;
+ try{portal=await createPortal({dataDir:dir,port:0,env:{...process.env,NODE_ENV:'test',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});const base='http://127.0.0.1:'+portal.server.address().port;
+ const call=(route,method='GET',body,cookie,home)=>fetch(base+'/api/'+route,{method,headers:{...(cookie?{cookie}:{}),...(home?{'X-Katthem':home}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const login=async id=>{const r=await call('login','POST',{email:'person'+id+'@test.local',password});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};const sa=await login(1),admin=await login(2),vol=await login(3),coord=await login(4),state=await(await call('state','GET',null,sa)).json(),slot=state.slots.find(s=>s.kind==='regular'&&new Date(s.date+'T'+s.start)>new Date());assert.ok(slot);
+ const home=(await(await call('portal/manage/shelters','POST',{name:'Annat hem',address:'Testadress'},sa)).json()).id;
+ for(const cookie of [undefined,vol,coord])assert.equal((await call('slots/'+slot.id+'/archive','POST',{},cookie)).status,cookie?403:401);assert.equal((await call('slots/'+slot.id+'/archive','POST',{},admin,home)).status,403);assert.equal((await call('slots/'+slot.id+'/archive','POST',{},sa)).status,409);
+ assert.equal((await call('bookings','POST',{slotId:slot.id,userId:1,confirmOverlap:true},sa)).status,200);assert.equal((await call('slots/'+slot.id,'PATCH',{cancelled:true},admin)).status,200);assert.equal((await call('slots/'+slot.id+'/archive','POST',{},admin)).status,200);
+ const after=await(await call('state','GET',null,sa)).json();assert.ok(!after.slots.some(s=>s.id===slot.id));assert.ok(!after.bookings.some(b=>b.slot_id===slot.id));assert.ok(!(await(await call('portal/my-bookings','GET',null,sa)).json()).bookings.some(b=>b.shelter_id==='huskvarna'&&b.id===slot.id));assert.equal((await call('slots/'+slot.id,'PATCH',{cancelled:true},sa)).status,404);assert.equal((await call('slots/'+slot.id+'/archive','POST',{},sa)).status,404);
+ const db=new DatabaseSync(path.join(dir,'katthem.sqlite'));try{assert.ok(db.prepare('SELECT archived_at FROM slots WHERE id=?').get(slot.id).archived_at);assert.equal(db.prepare('SELECT count(*) n FROM bookings WHERE slot_id=?').get(slot.id).n,1);assert.ok(db.prepare('SELECT 1 FROM schedule_origins WHERE slot_id=?').get(slot.id));const historical=Number(db.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind) VALUES('2020-01-01','08:00','12:00','Gammalt inställt',0,'',1,'event')").run().lastInsertRowid);assert.equal((await call('slots/'+historical+'/archive','POST',{},sa)).status,200);}finally{db.close()}
+ const meeting=after.slots.find(s=>s.volunteer_meeting&&!s.cancelled&&new Date(s.date+'T'+s.start)>new Date());assert.ok(meeting);assert.equal((await call('slots/'+meeting.id,'PATCH',{cancelled:true},sa)).status,200);assert.equal((await call('slots/'+meeting.id+'/archive','POST',{},sa)).status,200);const refreshed=await(await call('state','GET',null,sa)).json();assert.ok(!refreshed.slots.some(s=>s.id===slot.id||s.id===meeting.id));assert.ok(!refreshed.slots.some(s=>s.volunteer_meeting&&s.date===meeting.date));
+ }finally{await portal?.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
+});

@@ -300,6 +300,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     if(action==='people'&&req.method==='GET'){const event=sharedEvents.detail(p,id);if(!event.can_manage)fail('Du saknar eventansvar.',403);const people=[];for(const h of houses().filter(h=>event.targets.includes(h.id)))for(const row of workers.get(h.id).db.prepare('SELECT id FROM users WHERE active=1 ORDER BY name').all()){const u=eventAccount(h.id,row.id);if(u?.status==='active')people.push({source:h.id,user_id:row.id,name:u.name,home_name:h.name});}return send({people});}
     if(id&&!action&&req.method==='GET')return send(sharedEvents.detail(p,id));
     if(id&&!action&&req.method==='PUT')return send({id:sharedEvents.save(p,id,fields)});
+    if(action==='archive'&&req.method==='POST'){sharedEvents.archive(p,id,fields.revision);audit.record({home:target,actor:p,action:'shared_event.archived',subject_id:id});return send({ok:true});}
     if(action==='cancel'&&req.method==='POST'){sharedEvents.cancel(p,id,fields.revision);return send({ok:true});}
     if(action==='bookings'&&req.method==='POST'){
      const event=sharedEvents.detail(p,id),person=fields.person||{source:p.source,user_id:p.user_id},other=person.source!==p.source||person.user_id!==p.user_id;
@@ -387,7 +388,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
      if(!id)continue;
      const w=await worker(h.id),location=w.db.prepare('SELECT location FROM volunteer_info WHERE id=1').get()?.location||'';
      for(const slot of w.db.prepare('SELECT s.*,b.id booking_id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? ORDER BY s.date,s.start').all(id)){
-      if(new Date(slot.date+'T'+slot.end)<=new Date())continue;
+      if(slot.archived_at||new Date(slot.date+'T'+slot.end)<=new Date())continue;
       bookings.push({...slot,shelter_id:h.id,shelter_name:h.name,location});
      }
     }

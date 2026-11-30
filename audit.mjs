@@ -9,6 +9,7 @@ export function createAudit(db,{now=()=>Date.now()}={}){
   if(route==='/api/booking-settings'&&method==='PUT')return {action:'booking.recommendation',details:{recommended_limit:p.recommended_limit}};
   const profileIntro=route.match(/^\/api\/engagements\/(\d+)\/introduction-status$/);if(profileIntro&&method==='PATCH')return {action:p.completed?'introduction.approved':'introduction.review',subject_id:Number(profileIntro[1]),details:{}};
   const intro=route.match(/^\/api\/engagements\/(\d+)\/introduction$/);if(intro&&method==='PATCH')return {action:p.independent_approved?'introduction.approved':'introduction.updated',subject_id:Number(intro[1]),details:{practical_completed:Boolean(p.practical_completed),independent_approved:Boolean(p.independent_approved)}};
+  const archived=route.match(/^\/api\/slots\/(\d+)\/archive$/);if(archived&&method==='POST')return {action:'slot.archived',subject_id:Number(archived[1]),details:{}};
   const slot=route.match(/^\/api\/slots\/(\d+)$/);if(slot&&['PATCH','DELETE'].includes(method))return {action:method==='DELETE'||p.cancelled===true?'slot.cancelled':'slot.updated',subject_id:Number(slot[1]),details:{}};
   if(route==='/api/shift-routines'&&method==='PUT')return {action:'shift_routines.updated',details:{}};
   if(route==='/api/routines'&&method==='PUT')return {action:'routines.published',details:{}};

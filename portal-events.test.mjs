@@ -69,3 +69,5 @@ test('Gemensamma event via portalen: båda hemmen ser samma bokningar, eventansv
  local.close();registry.close();
  }finally{await portal?.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Gemensamma event: inställt krävs för arkivering, revisionsskydd och bevarade bokningar',()=>{const {db,service,sa,vol,b,fields}=fixture();try{const id=service.save(sa,null,fields);service.book(vol,id);assert.throws(()=>service.archive(sa,id,0),e=>e.status===409);service.cancel(sa,id,0);assert.throws(()=>service.archive(vol,id,1),e=>e.status===403);assert.throws(()=>service.archive(sa,id,0),e=>e.status===409);service.archive(sa,id,1);assert.equal(service.list(sa).length,0);assert.equal(service.list(b,'b').length,0);assert.throws(()=>service.detail(sa,id),e=>e.status===404);assert.equal(db.prepare('SELECT count(*) n FROM shared_event_bookings WHERE event_id=?').get(id).n,1);assert.equal(db.prepare('SELECT cancelled FROM shared_events WHERE id=?').get(id).cancelled,1);}finally{db.close()}});

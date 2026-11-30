@@ -4,7 +4,8 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=
  db.exec(`CREATE TABLE IF NOT EXISTS shared_events(id INTEGER PRIMARY KEY,title TEXT NOT NULL,note TEXT NOT NULL,date TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,required INTEGER NOT NULL,capacity INTEGER NOT NULL DEFAULT 0,targets TEXT NOT NULL,organizers TEXT NOT NULL,goals TEXT NOT NULL DEFAULT '{}',cancelled INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS shared_event_bookings(event_id INTEGER NOT NULL REFERENCES shared_events(id),source TEXT NOT NULL,user_id INTEGER NOT NULL,home TEXT NOT NULL,PRIMARY KEY(event_id,source,user_id));`);
  if(!db.prepare('PRAGMA table_info(shared_events)').all().some(c=>c.name==='extra_info'))db.exec("ALTER TABLE shared_events ADD COLUMN extra_info TEXT NOT NULL DEFAULT ''");
  const fail=(message,status=400,code)=>{throw Object.assign(Error(message),{status,code})};
- const read=id=>{const e=db.prepare('SELECT * FROM shared_events WHERE id=?').get(id);if(!e)fail('Händelsen finns inte.',404);return {...e,targets:JSON.parse(e.targets),organizers:JSON.parse(e.organizers),goals:JSON.parse(e.goals)}};
+ if(!db.prepare('PRAGMA table_info(shared_events)').all().some(c=>c.name==='archived_at'))db.exec('ALTER TABLE shared_events ADD COLUMN archived_at INTEGER');
+ const read=id=>{const e=db.prepare('SELECT * FROM shared_events WHERE id=?').get(id);if(!e||e.archived_at)fail('Händelsen finns inte.',404);return {...e,targets:JSON.parse(e.targets),organizers:JSON.parse(e.organizers),goals:JSON.parse(e.goals)}};
  const same=(a,b)=>a.source===b.source&&Number(a.user_id)===Number(b.user_id);
  const active=(source,id)=>{const u=account(source,id);return u?.active&&(!u.status||u.status==='active')?u:null};
  const manages=(p,e)=>p.global||e.targets.every(h=>admin(p,h))||e.organizers.some(o=>same(o,p)&&active(o.source,o.user_id));
@@ -74,12 +75,13 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function cancel(p,id,revision){const e=read(id);if(!manages(p,e))fail('Du saknar behörighet.',403);if(new Date(e.date+'T'+e.end)<=now())fail('Eventet är avslutat.');if(!Number.isInteger(revision)||!db.prepare('UPDATE shared_events SET cancelled=1,revision=revision+1 WHERE id=? AND revision=?').run(id,revision).changes)fail('Öppna eventet igen.',409)}
+ function archive(p,id,revision){const e=read(id);if(!p.global&&!e.targets.every(h=>admin(p,h)))fail('Adminbehörighet krävs i samtliga deltagande katthem.',403);if(!e.cancelled)fail('Ställ in eventet först.',409);if(!Number.isInteger(revision)||!db.prepare('UPDATE shared_events SET archived_at=?,revision=revision+1 WHERE id=? AND revision=? AND cancelled=1 AND archived_at IS NULL').run(now(),id,revision).changes)fail('Öppna eventet igen.',409);}
  function view(p,e){
   const manage=manages(p,e),rows=bookingRows(e),labels=displayNames(rows.map(b=>({user_id:b.source+':'+b.user_id,name:account(b.source,b.user_id)?.name||'Tidigare volontär'})));
   const people=rows.map(b=>({...(manage?{source:b.source,user_id:b.user_id}:{}),home:b.home,home_name:houses().find(h=>h.id===b.home)?.name||b.home,name:manage?account(b.source,b.user_id)?.name||'Tidigare volontär':labels.get(b.source+':'+b.user_id).label,mine:same(p,b)}));
   return {...e,id:'shared-'+e.id,event_id:e.id,shared_event:true,kind:'event',minimum_staff:e.required,booked:rows.length,mine:rows.some(b=>same(p,b))?1:0,names:people.map(b=>b.name),participants:people,can_manage:!!manage,can_assign:!!p.global||e.targets.every(h=>admin(p,h)),organizer_names:e.organizers.map(o=>active(o.source,o.user_id)?.name).filter(Boolean),home_names:e.targets.map(h=>houses().find(x=>x.id===h)?.name||h),green_booked:0};
  }
- function list(p,home){return db.prepare('SELECT id FROM shared_events ORDER BY date,start,id').all().map(r=>read(r.id)).filter(e=>sees(p,e)&&(!home||e.targets.includes(home))).map(e=>view(p,e))}
+ function list(p,home){return db.prepare('SELECT id FROM shared_events WHERE archived_at IS NULL ORDER BY date,start,id').all().map(r=>read(r.id)).filter(e=>sees(p,e)&&(!home||e.targets.includes(home))).map(e=>view(p,e))}
  function detail(p,id){const e=read(id);if(!sees(p,e))fail('Du saknar åtkomst.',403);return view(p,e)}
- return {list,detail,save,book,cancelBooking,cancel,manages,read};
+ return {list,detail,save,book,cancelBooking,cancel,archive,manages,read};
 }

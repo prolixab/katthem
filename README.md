@@ -826,3 +826,8 @@ Manuella namn som senare ersätts av en kontobokning behöver tas bort manuellt 
 
 
 Filtret **Intro pågår** visar aktiva volontärer och samordnare med pågående introduktion. Formulären använder samma fältavstånd och gruppindelning som profilformuläret.
+
+### Radera inställda pass från schemat (0.6.074)
+Admin och SA öppnar det inställda passet och väljer **Ändra, ställ in eller radera passet → Radera från schemat**. Bekräftelsen förklarar att tillfället tas ur schema och bokningslistor, medan bokningar och historik sparas. Åtgärden fungerar även för passerade inställda pass. Aktiva pass måste först ställas in.
+
+Tekniskt sparas `archived_at` på tillfället, utan att radera bokningar eller ursprungsmarkörer. Det förhindrar återgenerering av ordinarie pass och automatiska volontärsträffar. Arkiverade tillfällen döljs i portalens schema, Mina bokningar och visningsskärmen och kan inte bokas om via den vanliga passredigeringen. Ingen återställningsknapp finns på sidan. För gemensamma event krävs SA eller admin i samtliga deltagande hem; åtgärden gäller alla dessa hem och kontrollerar eventets revision. Eventansvar ensam räcker inte. Åtgärderna loggas utan privata fält.

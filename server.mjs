@@ -68,6 +68,7 @@ if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='green_manual'
 if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='created_at')){
  db.exec('ALTER TABLE users ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');db.prepare('UPDATE users SET created_at=?').run(Date.now());
 }
+if(!db.prepare('PRAGMA table_info(slots)').all().some(c=>c.name==='archived_at'))db.exec('ALTER TABLE slots ADD COLUMN archived_at INTEGER');
 if(!db.prepare('PRAGMA table_info(slots)').all().some(c=>c.name==='kind'))db.exec("ALTER TABLE slots ADD COLUMN kind TEXT NOT NULL DEFAULT 'regular'");
 if(!db.prepare('PRAGMA table_info(slots)').all().some(c=>c.name==='extra_info'))db.exec("ALTER TABLE slots ADD COLUMN extra_info TEXT NOT NULL DEFAULT ''");
 if(!db.prepare('PRAGMA table_info(slots)').all().some(c=>c.name==='event_required'))db.exec('ALTER TABLE slots ADD COLUMN event_required INTEGER NOT NULL DEFAULT 2');
@@ -441,7 +442,7 @@ const server=http.createServer(async(req,res)=>{
  if(!isAdmin(user))fail('Du saknar administratörsbehörighet.',403);
  if(/^\/api\/slots\/\d+\/manual-names$/.test(url.pathname)&&req.method==='PUT'){
   const id=Number(url.pathname.split('/')[3]),p=await body(req);if(!p||typeof p.names!=='string'||p.names.length>500||/[\r\n\0]/.test(p.names)||typeof p.previous!=='string'||Object.keys(p).some(k=>!['names','previous'].includes(k)))fail('Ange namn på en rad, högst 500 tecken.');
-  const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
+  const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
   if(slot.manual_names!==p.previous)fail('Namnen har ändrats. Öppna passet igen innan du sparar.',409);
   const accounts=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n;if(slot.kind==='event'&&slot.capacity>0&&accounts+manualParticipants(p.names).length>slot.capacity)fail('De manuella namnen ryms inte inom händelsens deltagartak.');
   db.prepare('UPDATE slots SET manual_names=? WHERE id=?').run(p.names.trim(),id);return send(snapshot(user));
@@ -605,10 +606,13 @@ const server=http.createServer(async(req,res)=>{
   const rule=kind==='event'?{title:p.title.trim(),note:String(p.note||''),cancelled:0}:sundayRules(p.date,p.start,p.end,p.title.trim(),String(p.note||''));if(rule.cancelled)fail('Passet 16–18 är inställt första söndagen i månaden på grund av öppet hus.');
   const staffing=kind==='event'?eventStaffing(p):{required:2,capacity:0};db.prepare('INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind,extra_info,event_required) VALUES(?,?,?,?,?,?,?,?,?,?)').run(p.date,rule.start||p.start,rule.end||p.end,rule.title,staffing.capacity,rule.note,0,kind,(p.extra_info||'').trim(),staffing.required);return send(snapshot(user));
  }
+ if(/^\/api\/slots\/\d+\/archive$/.test(url.pathname)&&req.method==='POST'){
+  const id=Number(url.pathname.split('/')[3]);db.exec('BEGIN IMMEDIATE');try{const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i schemat.',404);if(!slot.cancelled)fail('Ställ in passet innan det raderas från schemat.',409);db.prepare('UPDATE slots SET archived_at=? WHERE id=? AND cancelled=1').run(Date.now(),id);db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error}return send(snapshot(user));
+ }
  if(/^\/api\/slots\/\d+$/.test(url.pathname)&&['PATCH','DELETE'].includes(req.method)){
   const id=Number(url.pathname.split('/').pop()),p=req.method==='DELETE'?{cancelled:true}:await body(req);
   db.exec('BEGIN IMMEDIATE');try{
-   const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
+   const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
    if(new Date(slot.date+'T'+slot.end)<=new Date())fail('Ett avslutat pass kan inte ändras.');
    const extraOnly=req.method==='PATCH'&&Object.keys(p).length===1&&Object.hasOwn(p,'extra_info');
    if(slot.kind==='open_house'&&!extraOnly)fail('Öppet hus ligger fast första söndagen i månaden.');
