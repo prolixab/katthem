@@ -834,3 +834,6 @@ Tekniskt sparas `archived_at` på tillfället, utan att radera bokningar eller u
 
 ### Nya registreringar på startsidan (0.6.075)
 Startsidan visar **Nya volontäranmälningar (antal)** för admin och SA när valt katthem har väntande självregistreringar. Knappen öppnar samma granskning som under Volontärer. Notisen är separat från introduktionsgodkännanden och döljs när inga anmälningar återstår. Antalet följer även startsidans bakgrundsuppdatering. Godkännande och borttagning uppdaterar översikten direkt. Endast antal skickas i de administrativa schema- och tillståndssvaren; inga väntande personuppgifter skickas till volontärer eller samordnare. Granskningens behörighet kontrolleras fortsatt på servern.
+
+### Ångra inställt pass
+Admin och SA öppnar det inställda passet → Ändra, ställ in eller radera passet → Ångra inställt pass. Efter bekräftelse återaktiveras framtida tillfället på samma tid, med samma pass-ID, bokningar, information och manuella namn. Bokningsöverlapp kräver bekräftelse och åldersregler kontrolleras. Utskick köas som Bokningsbart igen till bokade aktiva konton med vanlig e-post; manuella namn och .local-konton meddelas separat. Avslutade eller arkiverade pass kan inte återaktiveras med detta val.

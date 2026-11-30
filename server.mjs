@@ -610,10 +610,11 @@ const server=http.createServer(async(req,res)=>{
   const id=Number(url.pathname.split('/')[3]);db.exec('BEGIN IMMEDIATE');try{const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i schemat.',404);if(!slot.cancelled)fail('Ställ in passet innan det raderas från schemat.',409);db.prepare('UPDATE slots SET archived_at=? WHERE id=? AND cancelled=1').run(Date.now(),id);db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error}return send(snapshot(user));
  }
  if(/^\/api\/slots\/\d+$/.test(url.pathname)&&['PATCH','DELETE'].includes(req.method)){
-  const id=Number(url.pathname.split('/').pop()),p=req.method==='DELETE'?{cancelled:true}:await body(req);
+  const id=Number(url.pathname.split('/').pop());let p=req.method==='DELETE'?{cancelled:true}:await body(req);
   db.exec('BEGIN IMMEDIATE');try{
    const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
    if(new Date(slot.date+'T'+slot.end)<=new Date())fail('Ett avslutat pass kan inte ändras.');
+   if(p.cancelled===false){if(Object.keys(p).some(k=>!['cancelled','confirmOverlap'].includes(k)))fail('Återaktivera passet separat från andra ändringar.');if(!slot.cancelled)fail('Passet är redan aktivt.',409);p={...slot,cancelled:false,confirmOverlap:p.confirmOverlap};}
    const extraOnly=req.method==='PATCH'&&Object.keys(p).length===1&&Object.hasOwn(p,'extra_info');
    if(slot.kind==='open_house'&&!extraOnly)fail('Öppet hus ligger fast första söndagen i månaden.');
    if(extraOnly){validateExtraInfo(p.extra_info);db.prepare('UPDATE slots SET extra_info=? WHERE id=?').run(p.extra_info.trim(),id)}
@@ -628,6 +629,7 @@ const server=http.createServer(async(req,res)=>{
     if(slot.cancelled||p.date!==slot.date||p.start!==slot.start||p.end!==slot.end)db.prepare('DELETE FROM reminder_delivery WHERE booking_id IN (SELECT id FROM bookings WHERE slot_id=?)').run(id);
    }
    if(p.date!==undefined&&(p.date!==slot.date||slot.cancelled))agePolicy.assertSupported(db.prepare('SELECT * FROM slots WHERE id=?').get(id));
+   if(slot.cancelled&&!db.prepare('SELECT cancelled FROM slots WHERE id=?').get(id).cancelled)db.prepare('DELETE FROM suppressed_meetings WHERE slot_id=?').run(id);
    notifications.queue(slot,db.prepare('SELECT * FROM slots WHERE id=?').get(id));
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
