@@ -822,7 +822,7 @@ Listkorten visar namn, roll, katthem, status och genomförda pass. Styrelsens ko
 
 I denna uppdatering ändras framtida aktiva automatiska volontärsträffar en gång till 15:30–16:30 i respektive katthem. Datum, deltagare och information bevaras; inställda och påbörjade tillfällen lämnas kvar. Nya träffar får samma tid. Senare adminändringar sparas och skrivs inte över vid omstart. Den uttryckligen begärda engångsflytten behåller deltagarna även om deras andra pass överlappar; senare serieändringar har överlappskontroll.
 
-Manuella namn som senare ersätts av en kontobokning behöver tas bort manuellt för att inte dubbelräknas. Systemet försöker inte identifiera eller grönmarkera någon utifrån namntexten.
+Manuella namn som senare ersätts av en kontobokning behöver tas bort manuellt för att inte dubbelräknas. Systemet försöker inte identifiera eller grönmarkera någon utifrån namntexten. På startsidan visas manuella namn under passinformationen i Här behövs du.
 
 
 Filtret **Intro pågår** visar aktiva volontärer och samordnare med pågående introduktion. Formulären använder samma fältavstånd och gruppindelning som profilformuläret.
