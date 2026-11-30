@@ -39,5 +39,6 @@ export function createVolunteerRegistration(db,{members,configured,passwordHash,
   if(!db.prepare('DELETE FROM volunteer_registration_requests WHERE id=?').run(id).changes)fail('Anmälan finns inte längre. Uppdatera listan.',404);
   return {ok:true};
  }
- return {submit,list,approve,remove};
+ const pendingCount=()=>db.prepare('SELECT count(*) n FROM volunteer_registration_requests').get().n;
+ return {submit,list,approve,remove,pendingCount};
 }

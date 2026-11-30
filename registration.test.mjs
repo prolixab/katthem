@@ -1,3 +1,5 @@
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -11,7 +13,7 @@ test('Självregistrering: väntar på godkännande innan konto och välkomstmejl
  const registration=createVolunteerRegistration(db,{members,configured:()=>configured,passwordHash:()=> 'genererad hash',enqueueWelcome:id=>queued.push(id),shelterName:()=> 'Huskvarna'});
  const p={name:'Åsa Exempel',email:'ASA@example.se',phone:'0701234567',messenger_url:'https://m.me/asa.exempel',birth_date:'1990-02-03'};
  try{
-  assert.deepEqual(registration.submit(p),{ok:true});
+  assert.deepEqual(registration.submit(p),{ok:true});assert.equal(registration.pendingCount(),1);
   assert.equal(db.prepare('SELECT count(*) n FROM users').get().n,0);
   assert.equal(members.list().length,0);assert.deepEqual(queued,[]);
   registration.submit({...p,name:'Skriv inte över'});
@@ -23,7 +25,7 @@ test('Självregistrering: väntar på godkännande innan konto och välkomstmejl
   assert.throws(()=>registration.submit({...p,email:'stangd@example.se'}),{status:503});
   assert.equal(registration.list().length,1);
   configured=true;
-  assert.deepEqual(registration.approve(pending.id),{ok:true});
+  assert.deepEqual(registration.approve(pending.id),{ok:true});assert.equal(registration.pendingCount(),0);
   const user=db.prepare('SELECT * FROM users').get(),profile=members.list()[0];
   assert.equal(user.role,'volunteer');assert.equal(user.green_manual,0);assert.equal(user.must_change_password,1);assert.equal(user.email,'asa@example.se');
   for(const key of ['name','phone','messenger_url','birth_date'])assert.equal(profile[key],p[key]);
@@ -32,7 +34,7 @@ test('Självregistrering: väntar på godkännande innan konto och välkomstmejl
   registration.submit({...p,name:'Skriv inte över'});
   assert.equal(registration.list().length,0);assert.equal(members.list()[0].name,p.name);
   registration.submit({name:'Ny',email:'ny@example.se',phone:'',messenger_url:'',birth_date:''});
-  registration.remove(registration.list()[0].id);
+  registration.remove(registration.list()[0].id);assert.equal(registration.pendingCount(),0);
   assert.equal(registration.list().length,0);assert.equal(members.list().length,1);
  }finally{db.close()}
 });
@@ -54,6 +56,12 @@ test('Registreringslänk: adminstyrning, hemlig nyckel, rotation, avstängning o
  assert.equal((await call(namesRoute,'PUT',{names:'A, B, C, D, E',previous:'Anna, Erik'},sa)).status,200);
  const crowded=await call('/api/bookings','POST',{slotId:slot.id},sa);assert.equal(crowded.status,409);assert.equal((await crowded.json()).code,'RECOMMENDED_LIMIT');
  assert.equal((await call(namesRoute,'PUT',{names:'',previous:'A, B, C, D, E'},sa)).status,200);
+
+ const pendingDb=new DatabaseSync(path.join(dir,'katthem.sqlite'));try{pendingDb.prepare('INSERT INTO volunteer_registration_requests VALUES(?,?,?,?,?,?,?)').run('11111111-1111-4111-8111-111111111111','pending@example.se','Väntande testperson','','','',Date.now());}finally{pendingDb.close()}
+ const adminPending=await(await call('/api/state','GET',null,sa)).json();assert.equal(adminPending.registration_pending_count,1);assert.ok(!JSON.stringify(adminPending).includes('pending@example.se'));
+ const range='/api/schedule?start='+slot.date+'&end='+slot.date;assert.equal((await(await call(range,'GET',null,sa)).json()).registration_pending_count,1);assert.equal((await(await call('/api/state','GET',null,vol)).json()).registration_pending_count,undefined);assert.equal((await(await call(range,'GET',null,vol)).json()).registration_pending_count,undefined);
+ const other=(await(await call('/api/portal/manage/shelters','POST',{name:'Annat testhem',address:'Testadress'},sa)).json()).id;const otherState=await(await fetch(base+'/api/state',{headers:{cookie:sa,'X-Katthem':other}})).json();assert.equal(otherState.registration_pending_count,0);
+ assert.equal((await call('/api/registration-requests/11111111-1111-4111-8111-111111111111','DELETE',null,sa)).status,200);assert.equal((await(await call('/api/state','GET',null,sa)).json()).registration_pending_count,0);
  const first=await(await call('/api/portal/registration','POST',{},sa)).json();assert.ok(first.png.startsWith('data:image/png;'));const shortLink=new URL(first.url),key=shortLink.hash.slice(1);assert.equal(shortLink.pathname,'/r');assert.equal(shortLink.search,'');assert.equal(key.length,43);
  assert.equal((await call('/api/registration?shelter=huskvarna')).status,403);assert.equal((await call('/api/registration','GET',null,null,key)).status,200);
  assert.equal((await call('/api/registration?shelter=huskvarna','GET',null,null,Buffer.from(key,'base64url').toString('hex'))).status,200);
@@ -69,3 +77,5 @@ test('Registreringslänk: adminstyrning, hemlig nyckel, rotation, avstängning o
  assert.equal((await call('/api/portal/registration','DELETE',{},sa)).status,200);assert.equal((await call('/api/registration?shelter=huskvarna','GET',null,null,new URL(next.url).hash.slice(1))).status,403);
  }finally{await portal?.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
 });
+
+test('Startsidenotis för registrering: endast admin/SA, antal och tomt läge',()=>{const code=readFileSync(new URL('./public/schedule-view.js',import.meta.url),'utf8'),fn=code.slice(code.indexOf('function registrationPendingPanel('),code.indexOf('function homePage(')),context=vm.createContext({state:{user:{role:'admin'},registration_pending_count:2},isAdmin:u=>['admin','superadmin'].includes(u.role)});const render=()=>vm.runInContext(fn+';registrationPendingPanel()',context);assert.match(render(),/Nya volontäranmälningar \(2\)/);assert.match(render(),/data-registration-review/);assert.match(render(),/separat från introduktionsgodkännandet/);context.state.user.role='superadmin';assert.match(render(),/Granska volontäranmälningar/);for(const role of ['volunteer','coordinator']){context.state.user.role=role;assert.equal(render(),'')}context.state.user.role='admin';for(const value of [0,undefined,-1,'<script>']){context.state.registration_pending_count=value;assert.equal(render(),'')}});
