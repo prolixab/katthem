@@ -837,3 +837,6 @@ Startsidan visar **Nya volontäranmälningar (antal)** för admin och SA när va
 
 ### Ångra inställt pass
 Admin och SA öppnar det inställda passet → Ändra, ställ in eller radera passet → Ångra inställt pass. Efter bekräftelse återaktiveras framtida tillfället på samma tid, med samma pass-ID, bokningar, information och manuella namn. Bokningsöverlapp kräver bekräftelse och åldersregler kontrolleras. Utskick köas som Bokningsbart igen till bokade aktiva konton med vanlig e-post; manuella namn och .local-konton meddelas separat. Avslutade eller arkiverade pass kan inte återaktiveras med detta val.
+
+### Katthemsval vid nyregistrering
+Registreringslänk och QR-kod kan visas för valfritt hem där användaren är admin/SA. Vid skapande väljs vilka hem länken erbjuder. Enbart ett hem ger fast formulär; flera hem ger ett obligatoriskt val av ett hem. Inskickad anmälan lagras och granskas i valt hem, utan att ge åtkomst till övriga hem. Servern kontrollerar länkscope och adminbehörighet; URL-manipulation får inte lägga till andra hem. Äldre länkar fortsätter gälla enbart sitt ursprungliga hem. Valen sparas vid rotation av länken, som gör tidigare QR-koder ogiltiga.

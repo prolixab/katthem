@@ -163,6 +163,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   return rows.filter(row=>!labels.get(row.user_id).ambiguous).map(row=>({booking_id:row.id,pass_key:displayPassKey(home,key,today,row.slot_id),choice:createHmac('sha256',secret).update(JSON.stringify([home,key,today,row.id])).digest('hex'),label:labels.get(row.user_id).label,title:row.title,start:row.start,end:row.end}));
  }
  registry.exec('CREATE TABLE IF NOT EXISTS registration_links(home TEXT PRIMARY KEY,token TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1)');
+ if(!registry.prepare('PRAGMA table_info(registration_links)').all().some(c=>c.name==='allowed_homes'))registry.exec('ALTER TABLE registration_links ADD COLUMN allowed_homes TEXT');
  const displays=createScheduleDisplay(registry),displayQrCache=new Map();
  const tickets=createPresenceTickets({secret,validBinding:displays.validBinding}),presenceGrants=createPresenceGrants({tickets,validBinding:displays.validBinding});
  const deviceCookieName=home=>(env.NODE_ENV==='production'?'__Host-':'')+'display_device_'+home;
@@ -209,11 +210,13 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    if(url.pathname==='/api/registration'){
     if(!['GET','POST'].includes(req.method))fail('Metoden stöds inte.',405);
     const selected=url.searchParams.get('shelter'),key=linkKey(req.headers['x-registration-key']);
-    const link=key?registry.prepare('SELECT home FROM registration_links WHERE token=? AND enabled=1').get(key):null,home=link?.home;
-    if(!home||!house(home)||(selected&&selected!==home))fail('Registreringslänken är stängd eller ogiltig. Be katthemmet om en ny länk.',403);
+    const link=key?registry.prepare('SELECT * FROM registration_links WHERE token=? AND enabled=1').get(key):null,home=link?.home;
+    const allowed=link?(link.allowed_homes?JSON.parse(link.allowed_homes):[home]).filter(id=>house(id)):[];
+    if(!home||!house(home)||!allowed.length||(selected&&!allowed.includes(selected)))fail('Registreringslänken är stängd eller ogiltig. Be katthemmet om en ny länk.',403);
     limitRate('registration:'+req.socket.remoteAddress,req.method==='POST'?10:60);
-    if(req.method==='GET')return send({shelter:house(home).name});
-    const fields=json(await bytes(req)),w=await worker(home),response=await fetch(w.address+'/api/_registration',{method:'POST',headers:{'x-portal-secret':secret,'x-registration-proof':secret,'content-type':'application/json'},body:JSON.stringify(fields)}),result=await response.json();return send(result,response.status);
+    if(req.method==='GET')return send({shelter:house(allowed.length===1?allowed[0]:home).name,shelters:allowed.map(id=>({id,name:house(id).name})),selected_shelter:allowed.length===1?allowed[0]:null});
+    if(allowed.length>1&&!selected)fail('Välj vilket katthem du vill tillhöra.');
+    const destination=selected||allowed[0],fields=json(await bytes(req)),w=await worker(destination),response=await fetch(w.address+'/api/_registration',{method:'POST',headers:{'x-portal-secret':secret,'x-registration-proof':secret,'content-type':'application/json'},body:JSON.stringify(fields)}),result=await response.json();return send(result,response.status);
    }
    if(url.pathname.startsWith('/api/_registration'))fail('Funktionen finns inte.',404);
    const displayFiles={'/s':'display.html','/visning':'display.html','/display.js':'display.js','/display.css':'display.css'};
@@ -254,12 +257,14 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    if(requested)target=String(requested);
    const cookie=(value,max=86400)=>'portal_session='+value+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+max+(env.NODE_ENV==='production'?'; Secure':'');
    if(url.pathname==='/api/portal/registration'){
+    if(!house(target))fail('Katthemmet finns inte.',404);
     if(!p||!['admin','superadmin'].includes(access(p,target))||requiresPasswordChange(p.user))fail('Du saknar administratörsbehörighet.',403);
     if(!['GET','POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);
-    if(req.method==='POST'){registry.prepare('INSERT INTO registration_links(home,token,enabled) VALUES(?,?,1) ON CONFLICT(home) DO UPDATE SET token=excluded.token,enabled=1').run(target,randomBytes(32).toString('hex'));}
-    if(req.method==='DELETE'){registry.prepare('UPDATE registration_links SET enabled=0 WHERE home=?').run(target);return send({enabled:false});}
-    const row=registry.prepare('SELECT * FROM registration_links WHERE home=? AND enabled=1').get(target);if(!row)return send({enabled:false});
-    const link=compactLink(origin,'/r',row.token);const {default:QR}=await import('qrcode');return send({enabled:true,url:link,png:await QR.toDataURL(link,{width:384,margin:4,errorCorrectionLevel:'M'}),shelter:house(target).name});
+    const manageable_homes=houses().filter(h=>['admin','superadmin'].includes(access(p,h.id))).map(h=>({id:h.id,name:h.name}));
+    if(req.method==='POST'){const fields=json(payload),allowed=fields.allowed_homes??[target];if(Object.keys(fields).some(k=>k!=='allowed_homes')||!Array.isArray(allowed)||!allowed.length||allowed.length>manageable_homes.length||new Set(allowed).size!==allowed.length||allowed.some(id=>!manageable_homes.some(h=>h.id===id)))fail('Välj minst ett katthem där du har adminbehörighet.',403);registry.prepare('INSERT INTO registration_links(home,token,enabled,allowed_homes) VALUES(?,?,1,?) ON CONFLICT(home) DO UPDATE SET token=excluded.token,enabled=1,allowed_homes=excluded.allowed_homes').run(target,randomBytes(32).toString('hex'),JSON.stringify(allowed));}
+    if(req.method==='DELETE'){registry.prepare('UPDATE registration_links SET enabled=0 WHERE home=?').run(target);return send({enabled:false,manageable_homes,shelter:house(target).name});}
+    const row=registry.prepare('SELECT * FROM registration_links WHERE home=? AND enabled=1').get(target);if(!row)return send({enabled:false,manageable_homes,shelter:house(target).name});
+    const link=compactLink(origin,'/r',row.token);const {default:QR}=await import('qrcode');return send({enabled:true,url:link,png:await QR.toDataURL(link,{width:384,margin:4,errorCorrectionLevel:'M'}),shelter:house(target).name,manageable_homes,allowed_homes:row.allowed_homes?JSON.parse(row.allowed_homes):[target]});
    }
    if(p&&requiresPasswordChange(p.user)&&url.pathname.startsWith('/api/')){
     if(url.pathname==='/api/state'&&req.method==='GET')return send({password_change_required:true,user:{id:p.user.id,name:p.user.name,email:p.user.email,role:p.user.role,must_change_password:true},branding:createBranding((await worker(p.source)).db).get()});
