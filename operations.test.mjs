@@ -42,3 +42,12 @@ test('Säkerhetskopia: närvarobekräftelser rensas ur kopian men inställningar
  }finally{archive?.cleanup();fs.rmSync(f.root,{recursive:true,force:true})}});
 
 test('Säkerhetskopia: godkända visningsdatorer återställs inte från kopian',()=>{const f=fixture();try{const registry=new DatabaseSync(path.join(f.data,'shelters.sqlite'));registry.exec("CREATE TABLE display_devices(home TEXT,token_hash TEXT,approved INTEGER);INSERT INTO display_devices VALUES('huskvarna','private-device-hash',1)");registry.close();const manager=createBackups({dataDir:f.data}),copy=manager.create(),saved=new DatabaseSync(path.join(f.data,'backups',copy.id,'shelters.sqlite'));assert.equal(saved.prepare('SELECT count(*) n FROM display_devices').get().n,0);saved.close();const live=new DatabaseSync(path.join(f.data,'shelters.sqlite'));assert.equal(live.prepare('SELECT count(*) n FROM display_devices').get().n,1);live.close()}finally{fs.rmSync(f.root,{recursive:true,force:true})}});
+
+
+test('Driftpaket: alla lokala serverimporter ingår i Dockerbygget och tillåts av .dockerignore',()=>{
+ const root=new URL('./',import.meta.url),docker=fs.readFileSync(new URL('Dockerfile',root),'utf8'),ignore=fs.readFileSync(new URL('.dockerignore',root),'utf8');
+ const copied=new Set(docker.split('\n').filter(line=>line.startsWith('COPY ')).flatMap(line=>line.trim().split(/\s+/).slice(1,-1).filter(part=>!part.startsWith('--'))));
+ const allowed=new Set(ignore.split(/\r?\n/).filter(line=>line.startsWith('!')).map(line=>line.slice(1))),seen=new Set();
+ function check(file){if(seen.has(file))return;seen.add(file);assert.ok(copied.has(file),'Saknas i Docker COPY: '+file);assert.ok(allowed.has(file),'Blockeras av .dockerignore: '+file);const source=fs.readFileSync(new URL(file,root),'utf8');for(const match of source.matchAll(/(?:from\s*|import\s*\(\s*)['"](\.\/[^'"]+\.mjs)['"]/g))check(path.posix.normalize(path.posix.join(path.posix.dirname(file),match[1])));}
+ check('portal.mjs');check('server.mjs');assert.ok(seen.has('adult-confirmation.mjs'));
+});

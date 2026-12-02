@@ -859,3 +859,7 @@ Vid ADULT_REQUIRED får admin och SA uttryckligen intyga myndig närvaro för de
 Bekräftat myndig: Admin/SA kan via Visa volontärprofil bekräfta att en person fyllt 18 utan att spara födelsedatum. Endast SA får ändra admin-/styrelse-/SA-profiler. Bekräftelsen loggas med ansvarig och tid, delas med tilldelade katthem och gäller från bekräftelsedagen i svensk tid även för gemensamma event. Registrerat födelsedatum har alltid företräde. Vanliga profiländringar ändrar aldrig bekräftelsen. Volontärer och samordnare kan inte bekräfta själva. Vid borttagning behålls bokningar; kontrollera åldersvarningarna och eventens deltagare.
 
 Dölj födelsedag: Volontären väljer själv `Dölj min födelsedag i portalen` under Mitt konto → Min profil. Valet delas mellan tilldelade katthem och utesluter födelsedagen från födelsedagslistorna, även i adminvyn. Admin/SA kan visa födelsedatum i profilkortet genom knappen `Visa födelsedatum`; det är dolt varje gång kortet öppnas och kan döljas igen. Vanlig profilredigering bevarar valet. Ålderskontrollen använder fortsatt sparat födelsedatum, oberoende av visningsvalet. Datumet skickas inte i andra volontärers kontaktlistor.
+
+### Rättad driftpaketering (0.6.082)
+
+Myndighetsmodulen ingår nu i Dockerbygget. Vid nya lokala servermoduler behöver både Dockerfilens COPY-lista och .dockerignore uppdateras. Ett regressionstest kontrollerar att alla lokala importberoenden från portal.mjs och server.mjs finns med i driftsättningspaketet.
