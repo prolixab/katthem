@@ -3,6 +3,8 @@ export function createAudit(db,{now=()=>Date.now()}={}){
  function record({home,actor,action,subject_id=null,details={}}){db.prepare('INSERT INTO admin_audit(created_at,home,actor_home,actor_id,action,subject_id,details) VALUES(?,?,?,?,?,?,?)').run(now(),home,actor.source,actor.user_id,action,subject_id,JSON.stringify(details))}
  const list=home=>db.prepare('SELECT * FROM admin_audit WHERE home=? ORDER BY id DESC LIMIT 100').all(home).map(r=>({...r,details:JSON.parse(r.details)}));
  function fromRequest(route,method,p={}){
+  if(route==='/api/slideshow'&&method==='POST')return {action:'slideshow.added',details:{}};
+  if(/^\/api\/slideshow\/images\/[a-f0-9-]{36}$/.test(route)&&['PATCH','DELETE'].includes(method))return {action:method==='DELETE'?'slideshow.removed':'slideshow.updated',details:{}};
   if(route==='/api/checklist/template'&&method==='PUT')return {action:'checklist.updated',details:{applies_to:p.applies_to}};
   if(route==='/api/presence/settings'&&method==='PUT')return {action:p.enabled?'module.presence.enabled':'module.presence.disabled',details:{}};
   if(route==='/api/activity-settings'&&method==='PUT')return {action:'activity.settings',details:{inactive_days:p.inactive_days}};

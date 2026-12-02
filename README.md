@@ -840,3 +840,15 @@ Admin och SA öppnar det inställda passet → Ändra, ställ in eller radera pa
 
 ### Katthemsval vid nyregistrering
 Registreringslänk och QR-kod kan visas för valfritt hem där användaren är admin/SA. Vid skapande väljs vilka hem länken erbjuder. Enbart ett hem ger fast formulär; flera hem ger ett obligatoriskt val av ett hem. Inskickad anmälan lagras och granskas i valt hem, utan att ge åtkomst till övriga hem. Servern kontrollerar länkscope och adminbehörighet; URL-manipulation får inte lägga till andra hem. Äldre länkar fortsätter gälla enbart sitt ursprungliga hem. Valen sparas vid rotation av länken, som gör tidigare QR-koder ogiltiga.
+
+### Kattbilder på startsidan (0.6.080)
+Varje katthem kan ha högst fem egna bilder i startsidans bildruta. Admin och SA hanterar dem under **Administration → Utseende och trivsel → Kattbilder på startsidan → Hantera kattbilder**. Namn och bildtext är valfria och kan ändras separat. JPEG, PNG och WebP upp till 15 MB förminskas i webbläsaren till högst 1200 pixlar, JPEG utan originalets metadata och högst 350 kB. Servern verifierar format, storlek och femgräns i en skrivtransaktion. Bilderna hämtas via autentiserad och katthemsavgränsad åtkomst.
+
+Bildfiler lagras under respektive hems datamapp i `slideshow`, med slumpade filnamn och en separat metadatapost. Ta bort bild tar bort både posten och den verkliga bildfilen. Ofullständiga uppladdningar utan post städas vid start. De ordinarie säkerhetskopiorna inkluderar bilderna; redan skapade kopior behåller bilden tills kopiornas lagringstid går ut. Inga bilder levereras som stora data-URL:er i schemats bakgrundsuppdatering.
+
+Bildspelet växlar var åttonde sekund, har paus/start och pilar, och stannar vid tangentbordsfokus, muspekare eller dold flik. Reducerad rörelse startar pausat. En bild ger inget automatiskt bildspel; inga bilder ger en neutral platshållare. Den tidigare genererade kattbilden används inte längre på startsidan.
+
+### Tydliga volontärfilter och introduktionssteg (0.6.080)
+Inloggning skapad betyder nu konto med aktivt engagemang där introduktionen ännu inte är påbörjad. Enbart senaste inloggning räknas inte som introduktionsstart. En markerad checklistpunkt, bekräftade rutiner, bokat/genomfört introduktionspass eller registrerat praktiskt/administrativt introduktionssteg räknas som start. Pågår, Genomförd utan grönmarkering och Grönmarkerad är separata steg, med grönstatus först i prioriteringen. Administratörer och styrelse samt inaktiva, pausade, avslutade och flyttade konton ingår inte i dessa fyra steg. Översikten räknar samma fyra grupper.
+
+Roll- och utbildningsfilter kan överlappa stegen och har förklarande hjälptext. Aktiv inloggning är ett separat kontoattribut, medan Pausade och Avslutade följer engagemanget. Saknar inloggningskonto avser profiler utan kopplat konto och utesluter administrativ styrelse; registreringsanmälningar granskas separat. Sökning kombineras med filtret och visar antal träffar.
