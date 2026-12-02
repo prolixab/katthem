@@ -1,3 +1,4 @@
+import {setAdultConfirmation} from './adult-confirmation.mjs';
 import {summarizeVolunteerStatus} from './roles.mjs';
 import {createMembers} from './members.mjs';
 import {previewShelterImport,executeShelterImport} from './shelter-import.mjs';
@@ -69,7 +70,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  // Start every configured shelter so reminders and CSV jobs run independently.
  for(const h of houses())await worker(h.id);
  const portalNews=createPortalNews(registry,{shelter:house});
- const eventAccount=(source,id)=>{const w=workers.get(source);if(!w||registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(source,id)||registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(source,id))return null;return w.db.prepare('SELECT u.id,u.name,u.active,u.role,e.status,m.birth_date FROM users u LEFT JOIN engagements e ON e.user_id=u.id LEFT JOIN member_profiles m ON m.user_id=u.id WHERE u.id=?').get(id)};
+ const eventAccount=(source,id)=>{const w=workers.get(source);if(!w||registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(source,id)||registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(source,id))return null;return w.db.prepare('SELECT u.id,u.name,u.active,u.role,e.status,m.birth_date,m.adult_confirmed_at FROM users u LEFT JOIN engagements e ON e.user_id=u.id LEFT JOIN member_profiles m ON m.user_id=u.id WHERE u.id=?').get(id)};
  const sharedEvents=createPortalEvents(registry,{houses,account:eventAccount,access:(p,h)=>access(p,h),admin:(p,h)=>['admin','superadmin'].includes(access(p,h)),overlaps:(person,event,local)=>{
   for(const [home,w] of workers){const id=home===person.source?person.user_id:registry.prepare('SELECT local_id FROM shadows WHERE source=? AND user_id=? AND target=?').get(person.source,person.user_id,home)?.local_id;if(id&&w.db.prepare('SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>? AND s.id<>?').get(id,event.date,event.end,event.start,home===local?.home?local.id:-1))return true;}return false;
  }});
@@ -103,10 +104,10 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   const account=w.db.prepare('SELECT name,email FROM users WHERE id=?').get(shadow.local_id);
   if(!w.db.prepare('SELECT id FROM member_profiles WHERE user_id=?').get(shadow.local_id))w.db.prepare('INSERT INTO member_profiles(name,email,user_id,shelter,updated_at) VALUES(?,?,?,?,?)').run(account.name,account.email,shadow.local_id,house(target).name,Date.now());
   let profile;try{profile=(await sharedProfile(p.source,p.user_id)).profile}catch(error){if(error.status!==404)throw error};
-  if(profile){const current=w.db.prepare('SELECT * FROM member_profiles WHERE user_id=?').get(shadow.local_id),fields=sharedProfileFields.filter(k=>!['name','email'].includes(k)&&current[k]!==profile[k]);if(fields.length)w.db.prepare('UPDATE member_profiles SET '+fields.map(k=>k+'=?').join(',')+',revision=revision+1,updated_at=? WHERE id=?').run(...fields.map(k=>profile[k]),Date.now(),current.id);}
+  if(profile){const current=w.db.prepare('SELECT * FROM member_profiles WHERE user_id=?').get(shadow.local_id),fields=[...sharedProfileFields,'adult_confirmed_at','adult_confirmed_by'].filter(k=>!['name','email'].includes(k)&&current[k]!==profile[k]);if(fields.length)w.db.prepare('UPDATE member_profiles SET '+fields.map(k=>k+'=?').join(',')+',revision=revision+1,updated_at=? WHERE id=?').run(...fields.map(k=>profile[k]),Date.now(),current.id);}
   return shadow.local_id;
  }
- const sharedProfileFields=['name','email','phone','messenger_url','birth_date','animal_care_trained','volunteer_bag','board_role','board_title','responsibilities','contact_focus'];
+ const sharedProfileFields=['name','email','phone','messenger_url','birth_date','hide_birthday','animal_care_trained','volunteer_bag','board_role','board_title','responsibilities','contact_focus'];
  async function sharedProfile(home,id){
   const local=await worker(home),link=registry.prepare('SELECT * FROM shadows WHERE target=? AND local_id=?').get(home,id),source=link?.source||home,userId=link?.user_id||id,accountW=await worker(source),user=accountW.db.prepare('SELECT * FROM users WHERE id=?').get(userId);
   if(!user||!user.active||registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(source,userId))fail('Volontären är inte tillgänglig.',404);
@@ -118,7 +119,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   if(!profile)fail('Volontären är inte tillgänglig.',404);
   return {source,userId,w,user,profile,accountW,identityEditable:w===accountW,linked:Boolean(link||registry.prepare('SELECT 1 FROM grants WHERE source=? AND user_id=?').get(source,userId)),localUser:local.db.prepare('SELECT * FROM users WHERE id=?').get(id)};
  }
- function profileValues(profile){return Object.fromEntries([...sharedProfileFields,'revision'].map(k=>[k,['animal_care_trained','volunteer_bag'].includes(k)?Boolean(profile[k]):profile[k]]))}
+ function profileValues(profile){return Object.fromEntries([...sharedProfileFields,'revision'].map(k=>[k,['animal_care_trained','volunteer_bag','hide_birthday'].includes(k)?Boolean(profile[k]):profile[k]]))}
  function linkedShelters(home,id){
   const shadow=registry.prepare('SELECT source,user_id FROM shadows WHERE target=? AND local_id=?').get(home,id);
   const source=shadow?.source||home,userId=shadow?.user_id||id;
@@ -149,7 +150,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   }
   function visit(value){if(!value||typeof value!=='object')return;for(const [key,item] of Object.entries(value)){if(key==='email'&&emails.has(item))value[key]=emails.get(item);else if(item&&typeof item==='object')visit(item)}}
   visit(data);
-  if(data.my_profile&&p){const own=await sharedProfile(p.source,p.user_id);data.my_profile={...data.my_profile,...Object.fromEntries(['phone','messenger_url','birth_date','revision'].map(k=>[k,own.profile[k]])),name:own.user.name,email:own.user.email};if(data.portal)data.portal.profile_identity_editable=own.identityEditable;}
+  if(data.my_profile&&p){const own=await sharedProfile(p.source,p.user_id);data.my_profile={...data.my_profile,...Object.fromEntries(['phone','messenger_url','birth_date','hide_birthday','revision'].map(k=>[k,k==='hide_birthday'?Boolean(own.profile[k]):own.profile[k]])),name:own.user.name,email:own.user.email};if(data.portal)data.portal.profile_identity_editable=own.identityEditable;}
   if(data.members)for(const m of data.members){if(!m.user_id)continue;m.linked_shelters=linkedShelters(target,m.user_id);try{const shared=await sharedProfile(target,m.user_id);if(shared.linked)m.shared_profile=true;}catch{}}
   return data;
  }
@@ -408,13 +409,22 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    if(url.pathname==='/api/login'&&req.method==='POST'){
 
     const fields=json(payload);target=fields.portal_shelter||primary;if(!house(target))fail('Välj ett katthem.');payload=Buffer.from(JSON.stringify({email:fields.email,password:fields.password}));
+   }else if(/^\/api\/members\/\d+\/adult-confirmation$/.test(url.pathname)&&req.method==='PATCH'){
+    if(!p||!['admin','superadmin'].includes(access(p,target)))fail('Endast admin och superadmin får bekräfta myndighet.',403);
+    const local=await worker(target),member=local.db.prepare('SELECT * FROM member_profiles WHERE id=?').get(Number(url.pathname.split('/')[3]));if(!member?.user_id)fail('Profilen saknar ett konto.',404);
+    const shared=await sharedProfile(target,member.user_id),fields=json(payload);
+    if(access(p,target)!=='superadmin'&&(shared.profile.board_role!=='none'||['admin','superadmin'].includes(shared.user.role)||['admin','superadmin'].includes(shared.localUser?.role)))fail('Endast superadmin får ändra administratörers myndighetsbekräftelse.',403);
+    if(member.revision!==fields.revision)fail('Profilen har ändrats. Öppna den igen.',409);
+    setAdultConfirmation(shared.w.db,shared.profile.id,{...fields,revision:shared.profile.revision},p.user.name);
+    audit.record({home:target,actor:p,action:fields.confirmed?'profile.adult_confirmed':'profile.adult_cleared',subject_id:member.user_id});
+    await syncGrantedProfiles(target);return send({ok:true});
    }else if(/^\/api\/portal\/profiles\/\d+$/.test(url.pathname)||url.pathname==='/api/profile'&&req.method==='PATCH'){
     if(!p)fail('Logga in för att fortsätta.',401);if(!access(p,target))fail('Du saknar åtkomst till katthemmet.',403);
     const self=url.pathname==='/api/profile';if(!self&&!['admin','superadmin'].includes(access(p,target)))fail('Du saknar administratörsbehörighet.',403);
     const id=self?p.user_id:Number(url.pathname.split('/').pop()),shared=await sharedProfile(self?p.source:target,id);
     if(!self&&(!shared.localUser?.active||(await worker(target)).db.prepare("SELECT 1 FROM engagements WHERE user_id=? AND status='purged'").get(id)))fail('Volontären är inte tillgänglig.',404);
     if(req.method==='GET'&&!self)return send({profile:{...profileValues(shared.profile),name:shared.user.name,email:shared.user.email},identity_editable:shared.identityEditable&&(access(p,target)==='superadmin'||!['admin','superadmin'].includes(shared.user.role)&&!['admin','superadmin'].includes(shared.localUser?.role))});
-    if(req.method!=='PATCH')fail('Metoden stöds inte.',405);const fields=json(payload),allowed=self?['name','email','phone','messenger_url','birth_date']:sharedProfileFields;
+    if(req.method!=='PATCH')fail('Metoden stöds inte.',405);const fields=json(payload),allowed=self?['name','email','phone','messenger_url','birth_date','hide_birthday']:sharedProfileFields;
     if(!fields||Object.keys(fields).some(k=>k!=='revision'&&!allowed.includes(k))||!Number.isInteger(fields.revision))fail('Kontrollera profiluppgifterna och öppna profilen igen.');
     if(!self&&access(p,target)!=='superadmin'&&(['admin','superadmin'].includes(shared.user.role)||['admin','superadmin'].includes(shared.localUser?.role))&&['name','email'].some(k=>fields[k]!==undefined&&fields[k]!==shared.user[k]))fail('Endast superadmin får ändra administratörers namn och inloggningsadress.',403);
     if(self&&!['admin','superadmin'].includes(shared.user.role)&&shared.profile.birth_date&&fields.birth_date!==undefined&&fields.birth_date!==shared.profile.birth_date)fail('Födelsedatum är redan registrerat. Kontakta admin om det behöver rättas.',403);

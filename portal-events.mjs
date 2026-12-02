@@ -1,3 +1,4 @@
+import {ageOnDay} from './age-policy.mjs';
 import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
 import {displayNames} from './display.mjs';
 export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=()=>Date.now()}){
@@ -49,7 +50,7 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=
    db.exec('COMMIT');return id;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function age(person,date){const birth=account(person.source,person.user_id)?.birth_date;if(!birth)return null;let n=Number(date.slice(0,4))-Number(birth.slice(0,4));if(date.slice(5)<birth.slice(5))n--;return n}
+ function age(person,date){const profile=account(person.source,person.user_id),birth=profile?.birth_date;if(!birth)return ageOnDay('',date,profile?.adult_confirmed_at)==='adult'?18:null;let n=Number(date.slice(0,4))-Number(birth.slice(0,4));if(date.slice(5)<birth.slice(5))n--;return n}
  function assertAdults(e,rows){if(rows.some(b=>age(b,e.date)!==null&&age(b,e.date)<18)&&!rows.some(b=>age(b,e.date)>=18))fail('En minderårig behöver en myndig deltagare på eventet.',409,'ADULT_REQUIRED')}
  function hasOverlap(e,person,exclude,local){return overlaps(person,e,local)||db.prepare('SELECT e.* FROM shared_event_bookings b JOIN shared_events e ON e.id=b.event_id WHERE b.source=? AND b.user_id=? AND e.cancelled=0 AND e.id<>? AND e.date=? AND e.start<? AND e.end>?').get(person.source,person.user_id,exclude||0,e.date,e.end,e.start)}
  function book(p,id,fields={}){

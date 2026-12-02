@@ -75,3 +75,12 @@ test('60-dagarsmejl: granskas före aktivering, skickas en gång per uppehåll o
   assert.equal(followup.own(1).confirmed_at,null);
  }finally{db.close()}
 });
+
+test('Födelsedagsintegritet: dolda personer saknas i listan och profilens datum kräver ett aktivt klick',()=>{
+ const elements=new Map(),el=()=>({innerHTML:'',style:{},querySelectorAll:()=>[],querySelector:()=>({}),showModal(){},close(){}}),document={addEventListener(){},querySelector(s){if(!elements.has(s))elements.set(s,el());return elements.get(s)}};
+ const context=vm.createContext({document,Date,setTimeout,setInterval:()=>0,URL,URLSearchParams,window:{location:{hash:'',search:''},addEventListener(){}},fetch:()=>new Promise(()=>{})});vm.runInContext(readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),context);
+ vm.runInContext("state={members:[{name:'Dold',birth_date:'1990-12-02',status:'active',hide_birthday:true},{name:'Synlig',birth_date:'1990-12-02',status:'active',hide_birthday:false}]}" ,context);
+ assert.equal(vm.runInContext("birthdayEntries(new Date('2026-12-02T12:00:00')).length",context),1);assert.equal(vm.runInContext("birthdayEntries(new Date('2026-12-02T12:00:00'))[0].member.name",context),'Synlig');
+ const html=vm.runInContext('profileBirthDate(state.members[0])',context);assert.match(html,/Visa födelsedatum/);assert.match(html,/aria-expanded="false"/);assert.match(html,/id="profile-birth-date" hidden/);assert.doesNotMatch(html,/1990|2 december/);
+ assert.match(vm.runInContext("state.my_profile={hide_birthday:true};ownProfilePanel()",context),/name="hide_birthday" checked/);
+});

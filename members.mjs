@@ -3,6 +3,8 @@ export function createMembers(db){
  db.exec("CREATE TABLE IF NOT EXISTS member_profiles(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL DEFAULT '',phone TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'active',board_role TEXT NOT NULL DEFAULT 'none',board_title TEXT NOT NULL DEFAULT '',responsibilities TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',revision INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL);");
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='user_id'))db.exec('ALTER TABLE member_profiles ADD COLUMN user_id INTEGER REFERENCES users(id)');
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='birth_date'))db.exec("ALTER TABLE member_profiles ADD COLUMN birth_date TEXT NOT NULL DEFAULT ''");
+ for(const [name,type] of [['adult_confirmed_at','INTEGER NOT NULL DEFAULT 0'],['adult_confirmed_by',"TEXT NOT NULL DEFAULT ''"]])if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name===name))db.exec('ALTER TABLE member_profiles ADD COLUMN '+name+' '+type);
+ if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='hide_birthday'))db.exec('ALTER TABLE member_profiles ADD COLUMN hide_birthday INTEGER NOT NULL DEFAULT 0');
  // Membership is not part of the volunteer module. Remove legacy data, not just UI fields.
  const removed=['address','member_number','member_since','is_member'],columns=new Set(db.prepare('PRAGMA table_info(member_profiles)').all().map(c=>c.name));
  if(removed.some(c=>columns.has(c))){db.exec('PRAGMA secure_delete=ON;BEGIN IMMEDIATE');try{db.exec('DROP INDEX IF EXISTS member_number_unique');for(const field of removed)if(columns.has(field))db.exec('ALTER TABLE member_profiles DROP COLUMN '+field);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}db.exec('VACUUM')}
@@ -26,12 +28,12 @@ export function createMembers(db){
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- const list=()=>db.prepare('SELECT * FROM member_profiles ORDER BY name COLLATE NOCASE,id').all().map(m=>({...m,volunteer_bag:Boolean(m.volunteer_bag),animal_care_trained:Boolean(m.animal_care_trained)}));
+ const list=()=>db.prepare('SELECT * FROM member_profiles ORDER BY name COLLATE NOCASE,id').all().map(m=>({...m,volunteer_bag:Boolean(m.volunteer_bag),animal_care_trained:Boolean(m.animal_care_trained),hide_birthday:Boolean(m.hide_birthday)}));
  function save(id,p,{transaction=true,validateOnly=false}={}){
   const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
   if(!p||typeof p!=='object')fail('Kontrollera volontärsuppgifterna.');
   const limits={name:100,email:254,phone:100,status:30,board_role:30,board_title:100,responsibilities:2000,note:3000,birth_date:10,shelter:150,messenger_url:500,contact_focus:20},data={};
-  const previousDetails=id===null?null:db.prepare('SELECT shelter,animal_care_trained,messenger_url,volunteer_bag,contact_focus FROM member_profiles WHERE id=?').get(id);if(p.shelter===undefined)p={...p,shelter:previousDetails?.shelter||''};if(p.messenger_url===undefined)p={...p,messenger_url:previousDetails?.messenger_url||''};
+  const previousDetails=id===null?null:db.prepare('SELECT shelter,animal_care_trained,messenger_url,volunteer_bag,contact_focus,hide_birthday FROM member_profiles WHERE id=?').get(id);if(p.shelter===undefined)p={...p,shelter:previousDetails?.shelter||''};if(p.messenger_url===undefined)p={...p,messenger_url:previousDetails?.messenger_url||''};
   if(p.contact_focus===undefined)p={...p,contact_focus:previousDetails?.contact_focus||''};
   for(const [key,limit] of Object.entries(limits)){if(key==='birth_date'&&p[key]===undefined)p={...p,birth_date:''};if(typeof p[key]!=='string'||p[key].length>limit)fail('Kontrollera volontärsuppgifterna och textlängderna.');data[key]=p[key].trim()}
   if(data.messenger_url){try{const url=new URL(data.messenger_url);if(url.protocol!=='https:'||url.username||url.password||url.port||!(['m.me','messenger.com','www.messenger.com'].includes(url.hostname)&&url.pathname!=='/'||['facebook.com','www.facebook.com','m.facebook.com'].includes(url.hostname)&&url.pathname.startsWith('/messages/t/')))throw Error();data.messenger_url=url.href}catch{fail('Ange en giltig HTTPS-länk till Messenger (m.me, messenger.com eller facebook.com/messages/t/), eller lämna fältet tomt.')}}
@@ -58,8 +60,9 @@ export function createMembers(db){
   }
   if(p.animal_care_trained!==undefined&&typeof p.animal_care_trained!=='boolean')fail('Välj om djurvårdsutbildningen är genomgången.');data.animal_care_trained=p.animal_care_trained===undefined?Number(previousDetails?.animal_care_trained||0):Number(p.animal_care_trained);
   if(p.volunteer_bag!==undefined&&typeof p.volunteer_bag!=='boolean')fail('Välj om volontärspåsen har delats ut.');data.volunteer_bag=p.volunteer_bag===undefined?Number(previousDetails?.volunteer_bag||0):Number(p.volunteer_bag);
+  if(p.hide_birthday!==undefined&&typeof p.hide_birthday!=='boolean')fail('Välj om födelsedagen ska döljas.');data.hide_birthday=p.hide_birthday===undefined?Number(previousDetails?.hide_birthday||0):Number(p.hide_birthday);
   if(validateOnly)return data;
-  const fields=[...Object.keys(limits),'user_id','animal_care_trained','volunteer_bag'],values=fields.map(key=>data[key]);
+  const fields=[...Object.keys(limits),'user_id','animal_care_trained','volunteer_bag','hide_birthday'],values=fields.map(key=>data[key]);
   if(transaction)db.exec('BEGIN IMMEDIATE');try{
   if(data.user_id!==null)db.prepare('UPDATE users SET name=?,email=? WHERE id=?').run(data.name,data.email.toLowerCase(),data.user_id);
   if(id===null){const result=db.prepare('INSERT INTO member_profiles('+fields.join(',')+',updated_at) VALUES('+fields.map(()=>'?').join(',')+',?)').run(...values,Date.now());if(transaction)db.exec('COMMIT');return Number(result.lastInsertRowid)}

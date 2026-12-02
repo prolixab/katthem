@@ -1,3 +1,4 @@
+import {setAdultConfirmation} from './adult-confirmation.mjs';
 import {createSlideshow} from './slideshow.mjs';
 import {createVolunteerRegistration} from './registration.mjs';
 import {sharedEventStats} from './shared-event-stats.mjs';
@@ -170,16 +171,16 @@ const defaultShiftRoutines=['Storstäda köket och se över karantänen.','Stors
 db.prepare('INSERT OR IGNORE INTO shift_routines(id,daily,weekly_json) VALUES(1,?,?)').run('Se över om något behöver städas. Töm återvinningen.',JSON.stringify(defaultShiftRoutines));
 function shiftRoutines(){const row=db.prepare('SELECT * FROM shift_routines WHERE id=1').get();return {revision:row.revision,daily:row.daily,weekly:JSON.parse(row.weekly_json),types:row.types_json?JSON.parse(row.types_json):null,temporary:row.temporary_json?JSON.parse(row.temporary_json):null}}
 const ageSourceDatabases=new Map();
-function ageBirthDate(uid){
- const local=db.prepare('SELECT birth_date FROM member_profiles WHERE user_id=?').get(uid)?.birth_date||'';
+function ageProfile(uid){
+ const local=db.prepare('SELECT birth_date,adult_confirmed_at FROM member_profiles WHERE user_id=?').get(uid)||{};
  const link=portalRegistry?.prepare('SELECT source,user_id FROM shadows WHERE target=? AND local_id=?').get(process.env.PORTAL_SHELTER_ID,uid);if(!link)return local;
  if(!portalRegistry.prepare('SELECT 1 FROM shelters WHERE id=?').get(link.source))return local;
  let source=ageSourceDatabases.get(link.source);if(!source){const rootData=path.dirname(process.env.PORTAL_REGISTRY_PATH),folder=link.source==='huskvarna'?rootData:path.join(rootData,'shelters',link.source);source=new DatabaseSync(path.join(folder,'katthem.sqlite'),{readOnly:true});source.exec('PRAGMA busy_timeout=5000');ageSourceDatabases.set(link.source,source)}
- return source.prepare('SELECT birth_date FROM member_profiles WHERE user_id=?').get(link.user_id)?.birth_date||local;
+ return source.prepare('SELECT birth_date,adult_confirmed_at FROM member_profiles WHERE user_id=?').get(link.user_id)||local;
 }
 const activitySettings=createActivitySettings(db);
 const activityFollowup=createActivityFollowup(db,{mailProvider:emailSettings,lastCompleted:()=>completedCounts().last,shelterName:currentShelterName});
-const agePolicy=createAgePolicy(db,{getBirth:ageBirthDate});
+const agePolicy=createAgePolicy(db,{getProfile:ageProfile});
 const checklist=createChecklist(db);
 const checklistIds=new Set(checklistGroups.flatMap(group=>group.items.map(item=>item.id)));
 const engagements=createEngagement(db,{extraIntroBookings:(uid,since)=>sharedEventStats(portalRegistry,process.env.PORTAL_SHELTER_ID,uid,{introStartedAt:since}).introBookings});engagements.setChecklistIds(checklistIds);engagements.setChecklistSource(checklist);
@@ -241,7 +242,7 @@ function snapshot(user){
  const contactRows=memberRows.filter(m=>['active','supporting'].includes(m.status)&&(!m.user_id||db.prepare("SELECT u.id FROM users u LEFT JOIN engagements e ON e.user_id=u.id WHERE u.id=? AND u.active=1 AND (e.status IS NULL OR e.status='active')").get(m.user_id)));
  const directory=contactRows.flatMap(m=>{const account=m.user_id?db.prepare('SELECT role,active FROM users WHERE id=?').get(m.user_id):null;const board=m.board_role!=='none'&&m.status!=='ended';const trained=m.animal_care_trained&&['active','supporting'].includes(m.status);if(account&&!account.active||!board&&!isAdmin(account)&&!trained)return [];return [{id:m.id,name:m.name,board_role:board?m.board_role:'none',board_title:board?m.board_title:'',contact_focus:m.contact_focus,role:account?.role||'volunteer',animal_care_trained:Boolean(m.animal_care_trained),phone:m.phone,messenger_url:m.messenger_url}]}).sort((a,b)=>Number(b.board_role!=='none')-Number(a.board_role!=='none')||a.name.localeCompare(b.name,'sv'));
  const contacts=contactRows.filter(m=>['active','supporting'].includes(m.status)&&(m.board_role!=='none'||m.animal_care_trained)&&(!m.user_id||db.prepare('SELECT active FROM users WHERE id=?').get(m.user_id)?.active)).map(m=>({id:m.id,name:m.name,phone:m.phone,messenger_url:m.messenger_url,board_role:m.board_role,board_title:m.board_title,contact_focus:m.contact_focus,responsibilities:m.responsibilities,shelter:m.shelter,animal_care_trained:m.animal_care_trained})).sort((a,b)=>Number(b.board_role!=='none')-Number(a.board_role!=='none')||a.name.localeCompare(b.name,'sv'));
- return {volunteer_status:isAdmin(user)?volunteerStatusTotals(volunteerStatusRows(counts)):undefined,activity_followup:activityFollowup.own(user.id),modules:{presence:presence.snapshot(user.id,{manage:isSuperAdmin(user)})},activity_settings:activitySettings.get(),age_warnings:isAdmin(user)?agePolicy.issues():undefined,introduction_pending:pendingIntroductions(user),registration_pending_count:isAdmin(user)?volunteerRegistration.pendingCount():undefined,slideshow:slideshow.list(),shift_routines:shiftRoutines(),automatic_schedule:automaticSchedule.get(),booking_settings:bookingSettings.get(),branding:branding.get(),my_profile:db.prepare('SELECT name,email,phone,messenger_url,birth_date,revision FROM member_profiles WHERE user_id=?').get(user.id),routine:engagements.routine(),engagement_admin:isAdmin(user)?engagements.list():undefined,contacts,bulletin_board:news.board(),news:news.visible(user.id),news_admin:isAdmin(user)?news.all():undefined,members_enabled:true,leadership:directory,members:isAdmin(user)?memberRows:undefined,shelter:{name:shelter.name,configured:shelter.configured},shelter_admin:isAdmin(user)?shelterFor(null):undefined,door_code:shelter.door,checklist:{...checklist.forUser(user.id),checked_items:db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=? ORDER BY item_id').all(user.id).map(row=>row.item_id)},volunteer_info:{location:shelter.location},change_notifications:isAdmin(user)?notifications.status():undefined,email_reminders:isAdmin(user)?reminders.status():undefined,user:publicUser(user,counts),...scheduleData(db,user,greenIds),users:isAdmin(user)?db.prepare('SELECT id,name,email,role,active,green_manual,created_at,carried_shifts,last_login_at FROM users WHERE id NOT IN (SELECT user_id FROM engagements WHERE status=\'purged\') ORDER BY name').all().map(u=>publicUser(u,counts)):isCoordinator(user)?db.prepare("SELECT id,name,active,role FROM users WHERE id NOT IN (SELECT user_id FROM engagements WHERE status='purged') ORDER BY name").all().map(u=>({...u,green:isGreen(db.prepare('SELECT role,green_manual FROM users WHERE id=?').get(u.id),counts.green.get(u.id)||0,checklistComplete(u.id))})):[]};
+ return {volunteer_status:isAdmin(user)?volunteerStatusTotals(volunteerStatusRows(counts)):undefined,activity_followup:activityFollowup.own(user.id),modules:{presence:presence.snapshot(user.id,{manage:isSuperAdmin(user)})},activity_settings:activitySettings.get(),age_warnings:isAdmin(user)?agePolicy.issues():undefined,introduction_pending:pendingIntroductions(user),registration_pending_count:isAdmin(user)?volunteerRegistration.pendingCount():undefined,slideshow:slideshow.list(),shift_routines:shiftRoutines(),automatic_schedule:automaticSchedule.get(),booking_settings:bookingSettings.get(),branding:branding.get(),my_profile:db.prepare('SELECT name,email,phone,messenger_url,birth_date,hide_birthday,revision FROM member_profiles WHERE user_id=?').get(user.id),routine:engagements.routine(),engagement_admin:isAdmin(user)?engagements.list():undefined,contacts,bulletin_board:news.board(),news:news.visible(user.id),news_admin:isAdmin(user)?news.all():undefined,members_enabled:true,leadership:directory,members:isAdmin(user)?memberRows:undefined,shelter:{name:shelter.name,configured:shelter.configured},shelter_admin:isAdmin(user)?shelterFor(null):undefined,door_code:shelter.door,checklist:{...checklist.forUser(user.id),checked_items:db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=? ORDER BY item_id').all(user.id).map(row=>row.item_id)},volunteer_info:{location:shelter.location},change_notifications:isAdmin(user)?notifications.status():undefined,email_reminders:isAdmin(user)?reminders.status():undefined,user:publicUser(user,counts),...scheduleData(db,user,greenIds),users:isAdmin(user)?db.prepare('SELECT id,name,email,role,active,green_manual,created_at,carried_shifts,last_login_at FROM users WHERE id NOT IN (SELECT user_id FROM engagements WHERE status=\'purged\') ORDER BY name').all().map(u=>publicUser(u,counts)):isCoordinator(user)?db.prepare("SELECT id,name,active,role FROM users WHERE id NOT IN (SELECT user_id FROM engagements WHERE status='purged') ORDER BY name").all().map(u=>({...u,green:isGreen(db.prepare('SELECT role,green_manual FROM users WHERE id=?').get(u.id),counts.green.get(u.id)||0,checklistComplete(u.id))})):[]};
 }
 async function body(req,maxLength=20000){const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>maxLength)fail('För stor begäran.',413);chunks.push(c)}try{return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}')}catch{fail('Ogiltiga uppgifter.')}}
 function importEntries(p){
@@ -370,10 +371,10 @@ const server=http.createServer(async(req,res)=>{
   fail('Metoden stöds inte.',405);
  }
  if(url.pathname==='/api/profile'&&req.method==='PATCH'){
-  const p=await body(req),allowed=['name','email','phone','messenger_url','birth_date','revision'];if(!p||Object.keys(p).some(k=>!allowed.includes(k))||!Number.isInteger(p.revision))fail('Endast egna kontaktuppgifter kan ändras här.');
+  const p=await body(req),allowed=['name','email','phone','messenger_url','birth_date','hide_birthday','revision'];if(!p||Object.keys(p).some(k=>!allowed.includes(k))||!Number.isInteger(p.revision))fail('Endast egna kontaktuppgifter kan ändras här.');
   const profile=db.prepare('SELECT * FROM member_profiles WHERE user_id=?').get(user.id);if(!profile)fail('Profilen finns inte.',404);if(engagements.get(user.id)?.status==='purged')fail('Engagemanget har gallrats.',403);
   if(!isAdmin(user)&&profile.birth_date&&p.birth_date!==undefined&&p.birth_date!==profile.birth_date)fail('Födelsedatum är redan registrerat. Kontakta admin om det behöver rättas.',403);
-  const fields={...profile,...p,animal_care_trained:Boolean(profile.animal_care_trained),volunteer_bag:Boolean(profile.volunteer_bag)};members.save(profile.id,fields);return send(snapshot(db.prepare('SELECT * FROM users WHERE id=?').get(user.id)));
+  const fields={...profile,...p,animal_care_trained:Boolean(profile.animal_care_trained),volunteer_bag:Boolean(profile.volunteer_bag),hide_birthday:p.hide_birthday===undefined?Boolean(profile.hide_birthday):p.hide_birthday};members.save(profile.id,fields);return send(snapshot(db.prepare('SELECT * FROM users WHERE id=?').get(user.id)));
  }
  if(url.pathname==='/api/engagement'&&req.method==='PATCH'){const p=await body(req);db.exec('BEGIN IMMEDIATE');try{engagements.setStatus(user.id,p,{self:true});db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}return send(snapshot(user))}
  if(url.pathname==='/api/routines/accept'&&req.method==='POST'){const p=await body(req);engagements.accept(user.id,p.version);return send(snapshot(user))}
@@ -387,7 +388,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/api/bookings'&&req.method==='POST'){
 
- const p=await body(req),uid=canManageBookings(user)&&p.userId?Number(p.userId):user.id;assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id});
+ const p=await body(req);if(p.confirmAdultPresence!==undefined&&typeof p.confirmAdultPresence!=='boolean')fail('Bekräfta myndig närvaro.');if(p.confirmAdultPresence&&!isAdmin(user))fail('Endast admin och superadmin får bekräfta myndig närvaro.',403);const uid=canManageBookings(user)&&p.userId?Number(p.userId):user.id;assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id});
  db.exec('BEGIN IMMEDIATE');try{
  assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id});
  const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(Number(p.slotId));if(!slot)fail('Passet finns inte.',404);
@@ -396,13 +397,13 @@ const server=http.createServer(async(req,res)=>{
  if(new Date(slot.date+'T'+slot.start+':00')<=new Date())fail('Passet har redan börjat.');
  if(!db.prepare('SELECT id FROM users WHERE id=? AND active=1').get(uid))fail('Volontären är inte aktiv.');
  if(db.prepare('SELECT id FROM bookings WHERE user_id=? AND slot_id=?').get(uid,slot.id))fail('Passet är redan bokat.',409);
- agePolicy.assertBook(uid,slot);assertSharedOverlap(uid,slot,p.confirmOverlap===true);
+ const ageOverride=agePolicy.assertBook(uid,slot,{confirmedAdult:p.confirmAdultPresence===true});assertSharedOverlap(uid,slot,p.confirmOverlap===true);
  const bookedCount=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n+manualParticipants(slot.manual_names).length;assertEventCapacity(slot,bookedCount);
  const recommendedLimit=bookingSettings.get().recommended_limit;
  if(slot.kind!=='event'&&bookedCount>=recommendedLimit&&p.confirmOverLimit!==true)fail('Det är redan minst '+recommendedLimit+' anmälda. Vill du boka ändå?',409,'RECOMMENDED_LIMIT');
  const overlaps=db.prepare('SELECT s.title,s.start,s.end FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE s.cancelled=0 AND b.user_id=? AND s.date=? AND s.start<? AND s.end>?').all(uid,slot.date,slot.end,slot.start);
  if(overlaps.length&&p.confirmOverlap!==true)fail('Bokningen överlappar '+overlaps.map(s=>s.title+' '+s.start+'–'+s.end).join(', ')+' den '+slot.date+'. Vill du boka ändå?',409,'OVERLAPPING_BOOKING');
- db.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(uid,slot.id);db.exec('COMMIT');
+ const booking=db.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(uid,slot.id);if(ageOverride)agePolicy.recordOverride(Number(booking.lastInsertRowid),user.id,slot);db.exec('COMMIT');
  }catch(e){db.exec('ROLLBACK');throw e}return send(snapshot(user));}
  if(url.pathname.startsWith('/api/bookings/')&&req.method==='DELETE'){
  db.exec('BEGIN IMMEDIATE');try{
@@ -510,6 +511,7 @@ const server=http.createServer(async(req,res)=>{
   const result=db.prepare('UPDATE door_access SET code=?,revision=revision+1,updated_at=? WHERE id=1 AND revision=?').run(p.code.trim(),Date.now(),p.revision);
   if(!result.changes)fail('Dörrkoden har ändrats av någon annan. Ladda om sidan innan du sparar.',409);return send(snapshot(user));
  }
+ if(/^\/api\/members\/\d+\/adult-confirmation$/.test(url.pathname)&&req.method==='PATCH'){const id=Number(url.pathname.split('/')[3]),profile=db.prepare('SELECT * FROM member_profiles WHERE id=?').get(id);if(!profile)fail('Profilen finns inte.',404);const target=db.prepare('SELECT * FROM users WHERE id=?').get(profile.user_id);if(!target||!canManageAccount(user,target)||profile.board_role!=='none'&&!isSuperAdmin(user))fail('Du saknar behörighet att bekräfta myndighet för denna profil.',403);setAdultConfirmation(db,id,await body(req),user.name);return send(snapshot(user));}
  if((url.pathname==='/api/volunteers'&&req.method==='POST')||(/^\/api\/volunteers\/\d+$/.test(url.pathname)&&req.method==='PUT')){const p=await body(req);if(process.env.PORTAL_SHELTER_ID)p.shelter=currentShelterName();volunteers.save(req.method==='POST'?null:Number(url.pathname.split('/').pop()),p,user);void passwordReset.runWelcome().catch(()=>{});return send(snapshot(db.prepare('SELECT * FROM users WHERE id=?').get(user.id)))}
  if((url.pathname==='/api/members'&&req.method==='POST')||(/^\/api\/members\/\d+$/.test(url.pathname)&&req.method==='PUT')){const p=await body(req),id=req.method==='POST'?null:Number(url.pathname.split('/').pop()),existing=id===null?null:members.list().find(m=>m.id===id);
  const accountIds=new Set([existing?.user_id,p.user_id].filter(id=>id!==null&&id!==undefined));
@@ -634,7 +636,7 @@ const server=http.createServer(async(req,res)=>{
     db.prepare('UPDATE slots SET date=?,start=?,end=?,title=?,note=?,extra_info=?,cancelled=0 WHERE id=?').run(p.date,p.start,p.end,p.title.trim(),p.note||'',(p.extra_info??slot.extra_info).trim(),id);
     if(slot.cancelled||p.date!==slot.date||p.start!==slot.start||p.end!==slot.end)db.prepare('DELETE FROM reminder_delivery WHERE booking_id IN (SELECT id FROM bookings WHERE slot_id=?)').run(id);
    }
-   if(p.date!==undefined&&(p.date!==slot.date||slot.cancelled))agePolicy.assertSupported(db.prepare('SELECT * FROM slots WHERE id=?').get(id));
+   if(p.date!==undefined&&(p.date!==slot.date||p.start!==slot.start||p.end!==slot.end||slot.cancelled))agePolicy.assertSupported(db.prepare('SELECT * FROM slots WHERE id=?').get(id));
    if(slot.cancelled&&!db.prepare('SELECT cancelled FROM slots WHERE id=?').get(id).cancelled)db.prepare('DELETE FROM suppressed_meetings WHERE slot_id=?').run(id);
    notifications.queue(slot,db.prepare('SELECT * FROM slots WHERE id=?').get(id));
    db.exec('COMMIT');
