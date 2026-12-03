@@ -410,10 +410,10 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
 
     const fields=json(payload);target=fields.portal_shelter||primary;if(!house(target))fail('Välj ett katthem.');payload=Buffer.from(JSON.stringify({email:fields.email,password:fields.password}));
    }else if(/^\/api\/members\/\d+\/adult-confirmation$/.test(url.pathname)&&req.method==='PATCH'){
-    if(!p||!['admin','superadmin'].includes(access(p,target)))fail('Endast admin och superadmin får bekräfta myndighet.',403);
+    if(!p||!['admin','superadmin'].includes(access(p,target)))fail('Endast admin och superadmin får bekräfta att personen är myndig.',403);
     const local=await worker(target),member=local.db.prepare('SELECT * FROM member_profiles WHERE id=?').get(Number(url.pathname.split('/')[3]));if(!member?.user_id)fail('Profilen saknar ett konto.',404);
     const shared=await sharedProfile(target,member.user_id),fields=json(payload);
-    if(access(p,target)!=='superadmin'&&(shared.profile.board_role!=='none'||['admin','superadmin'].includes(shared.user.role)||['admin','superadmin'].includes(shared.localUser?.role)))fail('Endast superadmin får ändra administratörers myndighetsbekräftelse.',403);
+    if(access(p,target)!=='superadmin'&&(shared.profile.board_role!=='none'||['admin','superadmin'].includes(shared.user.role)||['admin','superadmin'].includes(shared.localUser?.role)))fail('Endast superadmin får ändra bekräftelsen av om en administratör är myndig.',403);
     if(member.revision!==fields.revision)fail('Profilen har ändrats. Öppna den igen.',409);
     setAdultConfirmation(shared.w.db,shared.profile.id,{...fields,revision:shared.profile.revision},p.user.name);
     audit.record({home:target,actor:p,action:fields.confirmed?'profile.adult_confirmed':'profile.adult_cleared',subject_id:member.user_id});
