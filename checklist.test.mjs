@@ -28,3 +28,5 @@ test('last point in every section and existing sections are protected',()=>{
  const revision=c.get().revision;p=c.get();p.groups.at(-1).items=[];assert.throws(()=>c.save(p),{status:400});p=c.get();p.groups.pop();assert.throws(()=>c.save(p),{status:400});assert.equal(c.get().revision,revision);assert.equal(c.get().groups.at(-1).items[0].id,firstId);
  }finally{db.close()}
 });
+
+test('help is supplied to existing templates, saved safely and bounded without clearing checks',()=>{const {db,checklist:c}=fixture();try{const p=c.get();assert.ok(p.groups.every(g=>g.items.every(i=>i.help)));const item=p.groups[0].items[0];db.prepare('INSERT INTO checklist_progress VALUES(2,?)').run(item.id);item.help='<script>ofarlig text</script>';c.save(p);assert.equal(c.forUser(2).groups[0].items[0].help,item.help);assert.equal(db.prepare('SELECT count(*) n FROM checklist_progress').get().n,1);const bad=c.get();bad.groups[0].items[0].help='a'.repeat(2001);assert.throws(()=>c.save(bad),{status:400});assert.equal(c.get().revision,1);}finally{db.close()}});

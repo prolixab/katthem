@@ -458,11 +458,18 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/api/volunteer-status'&&req.method==='GET')return send({users:volunteerStatusRows()});
  if(/^\/api\/engagements\/\d+\/checklist$/.test(url.pathname)){
-  if(req.method!=='GET')fail('Metoden stöds inte.',405);
-  const id=Number(url.pathname.split('/')[3]),target=db.prepare('SELECT id,name FROM users WHERE id=?').get(id);
+  if(!['GET','PATCH'].includes(req.method))fail('Metoden stöds inte.',405);
+  const id=Number(url.pathname.split('/')[3]),target=db.prepare('SELECT id,name,role FROM users WHERE id=?').get(id);
   if(!target||engagements.get(id)?.status==='purged')fail('Volontären finns inte.',404);
-  const template=checklist.forUser(id),ids=new Set(template.groups.flatMap(g=>g.items.map(i=>i.id)));
-  return send({user_id:id,name:target.name,...template,checked_items:db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=?').all(id).map(r=>r.item_id).filter(id=>ids.has(id))});
+  const review=()=>{const template=checklist.forUser(id),ids=new Set(template.groups.flatMap(g=>g.items.map(i=>i.id)));return {user_id:id,name:target.name,...template,can_edit:canManageAccount(user,target),checked_items:db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=?').all(id).map(r=>r.item_id).filter(id=>ids.has(id)).sort()}};
+  if(req.method==='PATCH'){
+   if(!canManageAccount(user,target))fail('Du saknar behörighet att godkänna denna checklista.',403);
+   const p=await body(req);if(!p||Object.keys(p).some(k=>!['revision','checked_items','previous_checked_items','confirmed'].includes(k))||!Number.isInteger(p.revision)||p.confirmed!==true||![p.checked_items,p.previous_checked_items].every(a=>Array.isArray(a)&&a.length<=200&&a.every(i=>typeof i==='string')&&new Set(a).size===a.length))fail('Kontrollera punkterna och bekräfta genomgången innan du sparar.');
+   db.exec('BEGIN IMMEDIATE');try{const current=review(),ids=new Set(current.groups.flatMap(g=>g.items.map(i=>i.id)));if(p.revision!==current.revision||JSON.stringify([...p.previous_checked_items].sort())!==JSON.stringify(current.checked_items))fail('Checklistan har ändrats. Öppna den igen innan du sparar.',409);if(p.checked_items.some(i=>!ids.has(i)))fail('En checklistpunkt finns inte längre.',400);
+    const desired=new Set(p.checked_items);for(const item of ids){if(desired.has(item))db.prepare('INSERT OR IGNORE INTO checklist_progress(user_id,item_id) VALUES(?,?)').run(id,item);else db.prepare('DELETE FROM checklist_progress WHERE user_id=? AND item_id=?').run(id,item)}db.exec('COMMIT');
+   }catch(error){db.exec('ROLLBACK');throw error}
+  }
+  return send(review());
  }
  if(/^\/api\/engagements\/\d+\/pending-bookings$/.test(url.pathname)&&req.method==='GET'){
   const id=Number(url.pathname.split('/')[3]),target=db.prepare('SELECT * FROM users WHERE id=?').get(id);if(!target||!canManageAccount(user,target))fail('Du saknar behörighet att ändra detta engagemang.',403);
