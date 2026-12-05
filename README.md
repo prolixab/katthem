@@ -895,3 +895,5 @@ Administration → Planering och säkerhet → Passhistorik och anonym statistik
 ### Klickbara kategorier i volontäröversikten
 
 Admin/SA kan klicka på Intro ej påbörjad, Intro pågår, Intro genomförd eller Grönmarkerade för att öppna volontärlistan med samma kategori. Även totalen aktiva, Volontärer och samordnare samt Admin, styrelse och SA öppnar motsvarande aktiva urval. Rätt katthem väljs först; detaljerade kategorier kan bara öppnas där användaren har adminåtkomst. Söktext rensas och vyn fokuserar listans rubrik. Filtrets värde och hjälptext visar urvalet. Knappar fungerar även med tangentbord. Välj Alla för att återställa filtret. Vanliga befintliga filter behåller sina regler.
+
+Volontärlistans sökning och filter har en egen responsiv layout: två lika breda kolumner på större skärmar, en kolumn upp till 700 px. Långa filtertexter får inte pressa ihop sökfält eller rubriker. På mobil använder fälten minst 16 px text för att undvika automatisk inmatningszoom i Safari.
