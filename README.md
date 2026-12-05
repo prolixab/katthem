@@ -883,3 +883,11 @@ Varje punkt har en separat utfällbar hjälpruta. Standardpunkterna har vägledn
 ### Fokuspunkt och bildbredd
 
 Admin/SA väljer fokus vid uppladdning och på befintliga kattbilder. Klicka på motivets viktigaste del i originalvyn, använd piltangenter (Skift ger större steg) eller justera Fokus vågrätt/lodrätt. Förhandsvisningen visar samma format 3:2 som startsidans bildruta. Centrera fokus återställer mitten. Spara bildinställningar sparar text och fokus. X/Y lagras som validerade procenttal 0–100 per bild, med mitten som standard för äldre bilder. Bildspelet applicerar respektive bilds fokus även vid automatisk/manuell växling. Nya bilder har 1200 px bredd; äldre filer skrivs inte om. Bildrutan och redigeraren anpassas till mobil.
+
+### Automatisk rensning av passhistorik
+
+Lokal passhistorik och gemensamma event anonymiseras efter **tolv kalendermånader från varje tillfälles sluttid**, räknat i Europe/Stockholm. Skottdagen 29 februari löper ut 28 februari följande år. En beständig dygnsmarkering ger högst en lyckad körning per svenskt kalenderdygn och databas; underhåll kontrolleras varje minut och körs även vid start efter driftstopp. Körningar sker atomiskt med återförsök vid fel.
+
+Pass och bokningsrader, fritext, manuella namn, eventansvariga och tillhörande notifieringsdata tas bort; endast anonym månadsstatistik med typ, passantal, inställda pass och anmälda personer sparas. Anmälda är bokningar/manuella namn, inte incheckad eller arbetad tid. Summor för genomförda pass, grönmeriter, senaste aktivitet och nödvändiga introduktionsantal sparas separat per konto utan koppling till de borttagna passen. En ny introduktion använder nya startgränser. Event/träffar räknas för aktivitet men aldrig för grönmarkering. Summeringarna följer gallring vid avslut och fungerar vid flytt mellan hem. Manuella namn skapar inga personmeriter.
+
+Administration → Planering och säkerhet → Passhistorik och anonym statistik visar senaste körning och lokal månadsstatistik. SA ser även central statistik för gemensamma event. Inga nya tidsgränser för närvaromodulen införs. Befintliga säkerhetskopior (ordinarie rotation) och redan nedladdade exporter ändras inte retroaktivt; en återställd databas omfattas av nästa körning. Detaljerad historik äldre än tidsgränsen kan inte återställas i appen.

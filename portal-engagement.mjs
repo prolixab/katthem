@@ -1,3 +1,4 @@
+import {retainedCredits,eraseSharedHistory} from './history-retention.mjs';
 import {createEngagement} from './engagement.mjs';
 // The registry joins only proven account links. Matching e-mail addresses never establish identity.
 export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now()}){
@@ -39,7 +40,7 @@ export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now
    const keepIdentity=new Set(anchor&&others.length?[row.user_id]:[]);
    // Retain only anonymous totals when a continuing volunteer still needs their experience count.
    const person=registry.prepare('SELECT person FROM volunteer_lineage WHERE home=? AND user_id=?').get(home,row.user_id)?.person;
-   const completedRows=db.prepare('SELECT s.date,s.end,s.kind FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0').all(row.user_id).filter(s=>new Date(s.date+'T'+s.end)<=now()),completed=completedRows.length,greenCompleted=completedRows.filter(s=>s.kind!=='event').length;
+   const completedRows=db.prepare('SELECT s.date,s.end,s.kind FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0').all(row.user_id).filter(s=>new Date(s.date+'T'+s.end)<=now()),completed=completedRows.length+(retainedCredits(db,row.user_id).transfer_completed||0),greenCompleted=completedRows.filter(s=>s.kind!=='event').length+(retainedCredits(db,row.user_id).transfer_green||0);
    db.prepare('ATTACH DATABASE ? AS lifecycle_registry').run(registry.location());
    try{db.exec('PRAGMA secure_delete=ON;PRAGMA lifecycle_registry.secure_delete=ON;BEGIN IMMEDIATE');try{
     const fresh=e.get(row.user_id);
@@ -49,6 +50,7 @@ export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now
      if(e.pending([row.user_id]).length)fail('Hantera kommande och pågående pass före gallring.',409);
     }else if(fresh?.status!=='ended'||fresh.purge_after>now()||fresh.held){db.exec('COMMIT');return}
     e.erase([row.user_id],{keepIdentity});
+    if(db.prepare("SELECT 1 FROM lifecycle_registry.sqlite_master WHERE name='retained_shared_intro'").get())db.prepare('DELETE FROM lifecycle_registry.retained_shared_intro WHERE home=? AND user_id=?').run(home,row.user_id);
     if(person&&others.length)db.prepare('INSERT INTO lifecycle_registry.volunteer_credits(person,completed,green_completed) VALUES(?,?,?) ON CONFLICT(person) DO UPDATE SET green_completed=COALESCE(green_completed,completed)+excluded.green_completed,completed=completed+excluded.completed').run(person,completed,greenCompleted);
     db.prepare('DELETE FROM lifecycle_registry.shadow_profile_sync WHERE (source=? AND user_id=?) OR (target=? AND user_id IN (SELECT user_id FROM lifecycle_registry.shadows WHERE target=? AND local_id=?))').run(home,row.user_id,home,home,row.user_id);
     db.exec('COMMIT');
@@ -67,6 +69,7 @@ export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now
     const wd=workers.get(x.home).db,u=wd.prepare('SELECT active,name FROM users WHERE id=?').get(x.id);
     if(u&&(u.active||u.name!=='Raderad volontär')){const erasing=service(x.home);wd.exec('PRAGMA secure_delete=ON;BEGIN IMMEDIATE');try{erasing.erase([x.id]);wd.exec('COMMIT')}catch(error){wd.exec('ROLLBACK');throw error}}
     const person=registry.prepare('SELECT person FROM volunteer_lineage WHERE home=? AND user_id=?').get(x.home,x.id)?.person;
+    eraseSharedHistory(registry,x.home,x.id);
     registry.prepare('DELETE FROM portal_sessions WHERE source=? AND user_id=?').run(x.home,x.id);
     registry.prepare('DELETE FROM grants WHERE (source=? AND user_id=?) OR (target=? AND source IN (SELECT source FROM shadows WHERE target=? AND local_id=?) AND user_id IN (SELECT user_id FROM shadows WHERE target=? AND local_id=?))').run(x.home,x.id,x.home,x.home,x.id,x.home,x.id);
     registry.prepare('DELETE FROM portal_news_dismissals WHERE source=? AND user_id=?').run(x.home,x.id);

@@ -1,4 +1,5 @@
 import {setAdultConfirmation} from './adult-confirmation.mjs';
+import {createSharedHistoryRetention} from './history-retention.mjs';
 import {summarizeVolunteerStatus} from './roles.mjs';
 import {createMembers} from './members.mjs';
 import {previewShelterImport,executeShelterImport} from './shelter-import.mjs';
@@ -77,6 +78,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  function eventOptions(p){const homes=houses().filter(h=>p.global||['admin','superadmin'].includes(access(p,h.id))),people=[];for(const h of homes)for(const u of workers.get(h.id).db.prepare('SELECT id FROM users WHERE active=1 ORDER BY name').all()){const account=eventAccount(h.id,u.id);if(account?.status==='active')people.push({source:h.id,user_id:u.id,name:account.name,home_name:h.name});}return {homes,people};}
  const transfers=createVolunteerTransfers(registry,{shelter:house,dbPath:id=>path.join(folder(id),'katthem.sqlite')});
  const lifecycle=createPortalEngagement(registry,{workers,houses});
+ const sharedRetention=createSharedHistoryRetention(registry,{accounts:()=>[...workers].flatMap(([home,w])=>w.db.prepare("SELECT user_id,intro_started_at FROM engagements WHERE status<>'purged'").all().map(row=>{const link=registry.prepare('SELECT source,user_id FROM shadows WHERE target=? AND local_id=?').get(home,row.user_id);return {...row,home,source:link?.source||home,canonical_id:link?.user_id||row.user_id}}))});
  async function principal(token){
   const session=registry.prepare('SELECT * FROM portal_sessions WHERE token=? AND expires>?').get(token||'',Date.now());if(!session)return null;
   const w=await worker(session.source);const user=w.db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND u.active=1 AND u.id=?').get(session.source_token,Date.now(),session.user_id);
@@ -150,6 +152,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   }
   function visit(value){if(!value||typeof value!=='object')return;for(const [key,item] of Object.entries(value)){if(key==='email'&&emails.has(item))value[key]=emails.get(item);else if(item&&typeof item==='object')visit(item)}}
   visit(data);
+  if(data.history_retention&&p?.global)data.history_retention.shared=sharedRetention.status();
   if(data.my_profile&&p){const own=await sharedProfile(p.source,p.user_id);data.my_profile={...data.my_profile,...Object.fromEntries(['phone','messenger_url','birth_date','hide_birthday','revision'].map(k=>[k,k==='hide_birthday'?Boolean(own.profile[k]):own.profile[k]])),name:own.user.name,email:own.user.email};if(data.portal)data.portal.profile_identity_editable=own.identityEditable;}
   if(data.members)for(const m of data.members){if(!m.user_id)continue;m.linked_shelters=linkedShelters(target,m.user_id);try{const shared=await sharedProfile(target,m.user_id);if(shared.linked)m.shared_profile=true;}catch{}}
   return data;
@@ -546,10 +549,10 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   }catch(e){if(res.headersSent){res.destroy();return}if(!e.status)console.error('Portal operation failed:',e.message);send({error:e.status?e.message:'Katthemmet kunde inte nås. Försök igen.',...(e.code?{code:e.code}:{})},e.status||503)}finally{if(tracked)activeRequests--}
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,host,resolve)});
- const startupBackup=setTimeout(()=>{void maybeBackup()},1000);startupBackup.unref();
- const lifecycleTimer=setInterval(()=>{if(!backupBusy){try{lifecycle.purge();audit.prune()}catch{console.error('Underhåll kunde inte slutföras; nytt försök görs automatiskt.')}void maybeBackup()}},60000);lifecycleTimer.unref();
+ const startupBackup=setTimeout(()=>{try{sharedRetention.run()}catch{console.error('Gallring av gammal eventhistorik misslyckades; nytt försök görs automatiskt.')}void maybeBackup()},1000);startupBackup.unref();
+ const lifecycleTimer=setInterval(()=>{if(!backupBusy){try{sharedRetention.run();lifecycle.purge();audit.prune()}catch{console.error('Underhåll kunde inte slutföras; nytt försök görs automatiskt.')}void maybeBackup()}},60000);lifecycleTimer.unref();
  const close=async()=>{clearTimeout(startupBackup);clearInterval(lifecycleTimer);closing=true;if(backupTask)await backupTask.catch(()=>{});await new Promise(r=>server.close(r));await Promise.all([...workers.values()].map(w=>new Promise(r=>{if(w.child.exitCode!==null)return r();w.child.once('exit',r);w.child.kill()})));registry.close()};
- return {server,close,maintenance:()=>lifecycle.purge()};
+ return {server,close,maintenance:()=>{sharedRetention.run();lifecycle.purge()}};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const network=process.platform==='win32'&&root.startsWith('\\\\');const dataDir=process.env.DATA_DIR||(network&&process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'Katthem','data'):path.join(root,'data'));
