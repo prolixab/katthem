@@ -314,11 +314,11 @@ test('Volontärmejl visar portaladressen separat utan token och följer ett dom�
 });
 
 
-test('Checklistans läsvy visar framsteg, återstående punkter och skyddar text utan redigeringsfält',()=>{
- const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),defs=source.split('\n').filter(l=>l.startsWith('function checklistReviewContent(')||l.startsWith('function checklistReviewSummary(')).join('\n');
+test('Checklistans läsvy visar framsteg, hjälp och skyddad text med låsta kryss',()=>{
+ const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),defs=source.split('\n').filter(l=>l.startsWith('function checklistItemHelp(')||l.startsWith('function checklistReviewContent(')||l.startsWith('function checklistReviewSummary(')).join('\n');
  const context={esc:s=>String(s).replace(/</g,'&lt;').replace(/>/g,'&gt;')};
  const result=runInNewContext(defs+`;({summary:checklistReviewSummary({id:7,checklist_progress:{completed:1,total:2}}),content:checklistReviewContent({checked_items:['a','old'],groups:[{title:'<Avsnitt>',items:[{id:'a',text:'Läst rutiner'},{id:'b',text:'<Nästa punkt>'}]}]})})`,context);
- assert.match(result.summary,/1 av 2 punkter klara/);assert.match(result.summary,/Visa introduktionschecklista/);assert.match(result.content,/1 av 2 punkter klara/);assert.match(result.content,/1 återstår/);assert.match(result.content,/✓ Klar/);assert.match(result.content,/○ Återstår/);assert.match(result.content,/&lt;Nästa punkt&gt;/);assert.doesNotMatch(result.content,/<input|data-checklist-item|<Nästa punkt>/);
+ assert.match(result.summary,/1 av 2 punkter klara/);assert.match(result.summary,/Visa introduktionschecklista/);assert.match(result.content,/1 av 2 punkter klara/);assert.match(result.content,/1 återstår/);assert.match(result.content,/data-review-item="a" checked disabled/);assert.match(result.content,/data-review-item="b"  disabled/);assert.match(result.content,/Visa hjälp för punkten/);assert.match(result.content,/&lt;Nästa punkt&gt;/);assert.doesNotMatch(result.content,/data-checklist-item|Spara godkända punkter|<Nästa punkt>/);
 });
 
 
@@ -337,7 +337,7 @@ test('CSV-mejl skiljer katthem med samma mottagare och följer aktuellt namn vid
 
 
 test('Egna checklistan är tillgänglig även för gröna, godkända, admin och SA utan att punkter kryssas automatiskt',()=>{
- const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),fn=source.split('\n').find(l=>l.startsWith('function volunteerChecklist('));
+ const source=readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),fn=source.split('\n').filter(l=>l.startsWith('function volunteerChecklist(')||l.startsWith('function checklistItemHelp(')).join('\n');
  for(const role of ['volunteer','admin','superadmin'])for(const ready of [false,true]){
  const html=runInNewContext(fn+';volunteerChecklist()',{state:{user:{role,green:true,engagement:{intro_ready:ready}},checklist:{checked_items:['done','removed'],groups:[{title:'Introduktion',items:[{id:'done',text:'Klar punkt'},{id:'todo',text:'Återstår'}]}]}},isAdmin:u=>['admin','superadmin'].includes(u.role),esc:s=>s});
  assert.match(html,/1 av 2 punkter klara/);assert.match(html,/data-checklist-item="done" checked/);assert.match(html,/data-checklist-item="todo" >/);assert.doesNotMatch(html,/data-checklist-item="removed"/);if(role!=='volunteer')assert.match(html,/gröna genom sin roll/);
