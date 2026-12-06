@@ -344,6 +344,7 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/api/state'&&req.method==='GET')return send(snapshot(user));
  if(url.pathname.startsWith('/api/academy/images/')&&req.method==='GET'){if(!academy.access(user))fail('Du saknar tillgång till Kattakademin.',403);const file=url.pathname.split('/').pop();if(!['ears-eyes-v1.jpg','posture-v1.jpg','give-space-v1.jpg'].includes(file))fail('Bilden finns inte.',404);const bytes=readFileSync(path.join(root,'public','academy',file));res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});return res.end(bytes)}
+ if(url.pathname==='/api/academy/report'&&req.method==='GET')return send(academy.report(user,url.searchParams.get('course')||undefined));
  if(url.pathname==='/api/academy'&&req.method==='GET'){if(!academy.access(user))fail('Kattakademin är endast öppen för styrelsen, superadmin och tilldelade Beta-testare.',403);return send(academy.catalog(user.id))}
  if(/^\/api\/academy\/courses\/[a-z-]+$/.test(url.pathname)&&req.method==='PATCH'){if(!academy.access(user))fail('Du saknar tillgång till Kattakademin.',403);return send(academy.save(user.id,url.pathname.split('/')[4],await body(req)))}
  if(/^\/api\/academy\/beta\/\d+$/.test(url.pathname)&&req.method==='PUT')return send(academy.setBeta(user,Number(url.pathname.split('/')[4]),await body(req)));
@@ -646,9 +647,10 @@ const server=http.createServer(async(req,res)=>{
   db.exec('BEGIN IMMEDIATE');try{
    const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
    if(new Date(slot.date+'T'+slot.end)<=new Date())fail('Ett avslutat pass kan inte ändras.');
+   const openHouseStatusOnly=typeof p.cancelled==='boolean'&&Object.keys(p).every(k=>['cancelled','confirmOverlap'].includes(k));
    if(p.cancelled===false){if(Object.keys(p).some(k=>!['cancelled','confirmOverlap'].includes(k)))fail('Återaktivera passet separat från andra ändringar.');if(!slot.cancelled)fail('Passet är redan aktivt.',409);p={...slot,cancelled:false,confirmOverlap:p.confirmOverlap};}
    const extraOnly=req.method==='PATCH'&&Object.keys(p).length===1&&Object.hasOwn(p,'extra_info');
-   if(slot.kind==='open_house'&&!extraOnly)fail('Öppet hus ligger fast första söndagen i månaden.');
+   if(slot.kind==='open_house'&&!extraOnly&&!openHouseStatusOnly)fail('Öppet hus har fasta tider. Du kan ställa in eller återaktivera ett enskilt tillfälle.');
    if(extraOnly){validateExtraInfo(p.extra_info);db.prepare('UPDATE slots SET extra_info=? WHERE id=?').run(p.extra_info.trim(),id)}
    else if(p.cancelled===true){db.prepare('UPDATE slots SET cancelled=1 WHERE id=?').run(id)}else{
     validateSlot(p);if(new Date(p.date+'T'+p.start)<=new Date())fail('Välj en framtida tid.');
