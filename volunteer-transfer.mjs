@@ -1,3 +1,4 @@
+import {clearTemporaryApprovals} from './checklist.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,randomBytes} from 'node:crypto';
 export function createVolunteerTransfers(registry,{shelter,dbPath,now=()=>Date.now()}){
@@ -57,6 +58,7 @@ export function createVolunteerTransfers(registry,{shelter,dbPath,now=()=>Date.n
    const fields=Object.keys(x.profile).filter(k=>!['id','user_id','revision','updated_at'].includes(k));const values=fields.map(k=>k==='volunteer_bag'?0:k==='shelter'?shelter(p.target).name:k==='board_role'?'none':k==='board_title'||k==='responsibilities'?'':k==='status'?'active':x.profile[k]);
    if(x.targetProfile)registry.prepare('UPDATE move_target.member_profiles SET '+fields.map(k=>k+'=?').join(',')+',revision=revision+1,updated_at=? WHERE id=?').run(...values,now(),x.targetProfile.id);
    else registry.prepare('INSERT INTO move_target.member_profiles('+fields.join(',')+',user_id,updated_at) VALUES('+[...values,targetId,now()].map(()=>'?').join(',')+')').run(...values,targetId,now());
+   clearTemporaryApprovals(registry,targetId,'move_target');
    registry.prepare('DELETE FROM move_target.checklist_progress WHERE user_id=?').run(targetId);
    if(registry.prepare("SELECT 1 FROM move_target.sqlite_master WHERE name='engagements'").get()){registry.prepare("INSERT OR IGNORE INTO move_target.engagements(user_id,changed_at) VALUES(?,?)").run(targetId,now());registry.prepare("UPDATE move_target.engagements SET status='active',needs_intro=1,practical_completed=0,independent_approved=0,routine_version=0,routine_accepted_at=NULL,intro_started_at=?,review_at=NULL,ended_at=NULL,purge_after=NULL,warning_at=NULL,hold_reason='',hold_until=NULL,revision=revision+1 WHERE user_id=?").run(now(),targetId);}
    registry.prepare('DELETE FROM move_target.sessions WHERE user_id=?').run(targetId);registry.prepare('DELETE FROM move_target.password_resets WHERE user_id=?').run(targetId);registry.prepare('DELETE FROM move_target.calendar_subscriptions WHERE user_id=?').run(targetId);

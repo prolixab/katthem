@@ -6,6 +6,7 @@ export function createAudit(db,{now=()=>Date.now()}={}){
   if(route==='/api/bookings'&&method==='POST'&&p.confirmAdultPresence===true)return {action:'booking.adult_confirmed',subject_id:Number(p.slotId),details:{user_id:p.userId?Number(p.userId):null}};
   if(route==='/api/slideshow'&&method==='POST')return {action:'slideshow.added',details:{}};
   if(/^\/api\/slideshow\/images\/[a-f0-9-]{36}$/.test(route)&&['PATCH','DELETE'].includes(method))return {action:method==='DELETE'?'slideshow.removed':'slideshow.updated',details:{}};
+  const temporaryChecklist=route.match(/^\/api\/engagements\/(\d+)\/checklist\/temporary$/);if(temporaryChecklist&&method==='PATCH')return {action:p.approved?'checklist.temporary_approved':'checklist.temporary_revoked',subject_id:Number(temporaryChecklist[1]),details:{item_id:p.item_id}};
   const checklistReview=route.match(/^\/api\/engagements\/(\d+)\/checklist$/);if(checklistReview&&method==='PATCH')return {action:'checklist.reviewed',subject_id:Number(checklistReview[1]),details:{checked_count:Array.isArray(p.checked_items)?p.checked_items.length:0}};
   if(route==='/api/checklist/template'&&method==='PUT')return {action:'checklist.updated',details:{applies_to:p.applies_to}};
   if(route==='/api/presence/settings'&&method==='PUT')return {action:p.enabled?'module.presence.enabled':'module.presence.disabled',details:{}};

@@ -23,7 +23,7 @@ export function createPortalEngagement(registry,{workers,houses,now=()=>Date.now
    registry.prepare('UPDATE '+a+'.engagements SET status=?,review_at=?,ended_at=?,purge_after=?,warning_at=?,changed_at=?,revision=revision+1 WHERE user_id=?').run(r.status,r.review_at,r.ended_at,r.purge_after,r.warning_at,now(),x.id);
    registry.prepare('UPDATE '+a+'.member_profiles SET status=?,revision=revision+1,updated_at=? WHERE user_id=?').run(p.status==='inactive'?'paused':p.status,now(),x.id);
    if(p.status!=='active')registry.prepare('DELETE FROM '+a+'.calendar_subscriptions WHERE user_id=?').run(x.id);
-   if(r.returning){registry.prepare('UPDATE '+a+'.engagements SET needs_intro=1,practical_completed=0,independent_approved=0,routine_version=0,routine_accepted_at=NULL WHERE user_id=?').run(x.id);registry.prepare('DELETE FROM '+a+'.checklist_progress WHERE user_id=?').run(x.id);}
+   if(r.returning){if(registry.prepare("SELECT 1 FROM "+a+".sqlite_master WHERE name='checklist_temporary_approvals'").get()){registry.prepare('DELETE FROM '+a+'.checklist_temporary_approvals WHERE user_id=?').run(x.id);registry.prepare('INSERT INTO '+a+'.checklist_approval_revisions VALUES(?,1) ON CONFLICT(user_id) DO UPDATE SET revision=revision+1').run(x.id)}registry.prepare('UPDATE '+a+'.engagements SET needs_intro=1,practical_completed=0,independent_approved=0,routine_version=0,routine_accepted_at=NULL WHERE user_id=?').run(x.id);registry.prepare('DELETE FROM '+a+'.checklist_progress WHERE user_id=?').run(x.id);}
   }registry.exec('COMMIT')}catch(e){registry.exec('ROLLBACK');throw e}}finally{for(const [i] of entries.entries())registry.exec('DETACH DATABASE life'+i)}
   return {ok:true};
  }

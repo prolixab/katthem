@@ -231,3 +231,5 @@ form [hidden]{display:none}
 
 /* Keep long native select options from squeezing the volunteer search field. */
 .member-list-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}.member-list-toolbar>label{display:block;width:100%;min-width:0;max-width:100%}.member-list-toolbar input,.member-list-toolbar select{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}.member-list-toolbar select{text-overflow:ellipsis}@media(max-width:700px){.member-list-toolbar{grid-template-columns:minmax(0,1fr);gap:14px}.member-list-toolbar input,.member-list-toolbar select{font-size:16px}}
+
+.checklist-temporary{margin:8px 0 8px 2rem;padding:10px 12px;border-left:3px solid #aa782c;border-radius:6px;background:color-mix(in srgb,#aa782c 8%,var(--surface,#fff))}.checklist-temporary p{margin:4px 0 0}.checklist-temporary-action{margin:4px 0 12px 2rem;font-size:.9rem;max-width:calc(100% - 2rem);white-space:normal}

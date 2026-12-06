@@ -200,8 +200,8 @@ function completedCounts(userId){
  for(const uid of counts.keys()){if(userId!==undefined&&uid!==userId)continue;const event=sharedEventStats(portalRegistry,process.env.PORTAL_SHELTER_ID,uid,{now});counts.set(uid,(counts.get(uid)||0)+event.completed);if(event.lastCompleted)counts.last.set(uid,Math.max(counts.last.get(uid)||0,event.lastCompleted));}
  return counts;
 }
-function checklistComplete(uid){const checked=new Set(db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=?').all(uid).map(r=>r.item_id));return checklist.idsFor(uid).every(id=>checked.has(id))}
-function checklistProgress(uid){const ids=checklist.idsFor(uid),checked=new Set(db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=?').all(uid).map(r=>r.item_id));return {completed:ids.filter(id=>checked.has(id)).length,total:ids.length}}
+function checklistComplete(uid){const checked=checklist.effectiveIds(uid);return checklist.idsFor(uid).every(id=>checked.has(id))}
+function checklistProgress(uid){const ids=checklist.idsFor(uid),checked=new Set(db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=?').all(uid).map(r=>r.item_id));const effective=checklist.effectiveIds(uid),actual=ids.filter(id=>checked.has(id)).length;return {completed:ids.filter(id=>effective.has(id)).length,actual_completed:actual,temporarily_approved:ids.filter(id=>!checked.has(id)&&effective.has(id)).length,total:ids.length}}
 function publicUser(u,counts){const completed=counts.get(u.id)||0,engagement=engagements.get(u.id),progress=checklistProgress(u.id);return {introduction_started:hasIntroductionStarted({engagement,checklist_progress:progress}),checklist_progress:progress,last_login_at:u.last_login_at??null,welcome_email:passwordReset.welcomeStatus(u.id),last_presence_day:presence.last(u.id),engagement,id:u.id,name:u.name,email:u.email,role:u.role,active:u.active,completed_shifts:completed,green_qualifying_shifts:counts.green.get(u.id)||0,carried_shifts:u.carried_shifts||0,last_completed_at:counts.last.get(u.id)||null,inactive_month:engagements.get(u.id)?.status==='active'&&isInactive(u,counts.last.get(u.id),new Date(),activitySettings.get().inactive_days),green_manual:Boolean(u.green_manual),checklist_complete:checklistComplete(u.id),green:isGreen(u,counts.green.get(u.id)||0,checklistComplete(u.id))}}
 function shelterFor(uid){const shelter=resolveShelter(process.env.PORTAL_SHELTER_ID?'Huskvarna':db.prepare('SELECT shelter FROM member_profiles WHERE user_id=?').get(uid)?.shelter,db.prepare('SELECT location FROM volunteer_info WHERE id=1').get().location,db.prepare('SELECT code,revision,updated_at FROM door_access WHERE id=1').get());if(process.env.PORTAL_SHELTER_ID)shelter.name=currentShelterName();return shelter}
 function pendingIntroduction(user,engagement){
@@ -460,6 +460,9 @@ const server=http.createServer(async(req,res)=>{
   db.prepare('UPDATE slots SET manual_names=? WHERE id=?').run(p.names.trim(),id);return send(snapshot(user));
  }
  if(url.pathname==='/api/volunteer-status'&&req.method==='GET')return send({users:volunteerStatusRows()});
+ if(/^\/api\/engagements\/\d+\/checklist\/temporary$/.test(url.pathname)&&req.method==='PATCH'){
+  const id=Number(url.pathname.split('/')[3]),target=db.prepare('SELECT id,role FROM users WHERE id=?').get(id);if(!target||engagements.get(id)?.status==='purged')fail('Volontären finns inte.',404);if(!canManageAccount(user,target))fail('Du saknar behörighet att godkänna denna checklista.',403);checklist.setTemporary(id,await body(req),user.id);return send(snapshot(user));
+ }
  if(/^\/api\/engagements\/\d+\/checklist$/.test(url.pathname)){
   if(!['GET','PATCH'].includes(req.method))fail('Metoden stöds inte.',405);
   const id=Number(url.pathname.split('/')[3]),target=db.prepare('SELECT id,name,role FROM users WHERE id=?').get(id);
