@@ -3,6 +3,7 @@ export function createAudit(db,{now=()=>Date.now()}={}){
  function record({home,actor,action,subject_id=null,details={}}){db.prepare('INSERT INTO admin_audit(created_at,home,actor_home,actor_id,action,subject_id,details) VALUES(?,?,?,?,?,?,?)').run(now(),home,actor.source,actor.user_id,action,subject_id,JSON.stringify(details))}
  const list=home=>db.prepare('SELECT * FROM admin_audit WHERE home=? ORDER BY id DESC LIMIT 100').all(home).map(r=>({...r,details:JSON.parse(r.details)}));
  function fromRequest(route,method,p={}){
+  const academyBeta=route.match(/^\/api\/academy\/beta\/(\d+)$/);if(academyBeta&&method==='PUT')return {action:p.enabled?'academy.beta_added':'academy.beta_removed',subject_id:Number(academyBeta[1]),details:{}};
   if(route==='/api/bookings'&&method==='POST'&&p.confirmAdultPresence===true)return {action:'booking.adult_confirmed',subject_id:Number(p.slotId),details:{user_id:p.userId?Number(p.userId):null}};
   if(route==='/api/slideshow'&&method==='POST')return {action:'slideshow.added',details:{}};
   if(/^\/api\/slideshow\/images\/[a-f0-9-]{36}$/.test(route)&&['PATCH','DELETE'].includes(method))return {action:method==='DELETE'?'slideshow.removed':'slideshow.updated',details:{}};

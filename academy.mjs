@@ -1,0 +1,25 @@
+import {academyCourses,academySources} from './academy-content.mjs';
+import {isAdmin,isSuperAdmin,canManageAccount} from './roles.mjs';
+export function createAcademy(db,{now=()=>Date.now()}={}){
+ const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})};
+ db.exec(`CREATE TABLE IF NOT EXISTS academy_beta(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,assigned_by INTEGER NOT NULL,assigned_at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS academy_progress(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,course_id TEXT NOT NULL,version INTEGER NOT NULL,started_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,completed_at INTEGER,lessons TEXT NOT NULL DEFAULT '[]',answers TEXT NOT NULL DEFAULT '{}',revision INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_id,course_id,version));`);
+ const beta=uid=>Boolean(db.prepare('SELECT 1 FROM academy_beta WHERE user_id=?').get(uid));
+ const board=uid=>Boolean(db.prepare("SELECT 1 FROM member_profiles WHERE user_id=? AND board_role<>'none' AND status IN ('active','supporting')").get(uid));
+ const manager=u=>Boolean(u?.active&& (isSuperAdmin(u)||isAdmin(u)&&board(u.id)));
+ const access=u=>Boolean(u?.active&&(isSuperAdmin(u)||board(u.id)||beta(u.id)));
+ const metadata=u=>({available:access(u),can_manage:manager(u)});
+ const courseFor=id=>{const c=academyCourses.find(c=>c.id===id);if(!c)fail('Utbildningen finns inte.',404);return c};
+ const decode=r=>r?{...r,lessons:JSON.parse(r.lessons),answers:JSON.parse(r.answers)}:null;
+ const progress=(uid,c)=>decode(db.prepare('SELECT * FROM academy_progress WHERE user_id=? AND course_id=? AND version=?').get(uid,c.id,c.version));
+ const summary=uid=>db.prepare('SELECT course_id,version,started_at,updated_at,completed_at FROM academy_progress WHERE user_id=? ORDER BY started_at').all(uid).map(p=>({...p,title:academyCourses.find(c=>c.id===p.course_id)?.title||p.course_id}));
+ function catalog(uid){return {courses:academyCourses.map(c=>{const {questions,...rest}=c;return {...rest,questions:questions.map(({correct,explanation,...q})=>q),progress:progress(uid,c),feedback:c.questions.filter(q=>progress(uid,c)?.answers[q.id]!==undefined).map(q=>({id:q.id,correct:progress(uid,c).answers[q.id]===q.correct,explanation:q.explanation,sources:q.sources}))}}),sources:academySources}}
+ function save(uid,id,p){const c=courseFor(id);if(!p||Object.keys(p).some(k=>!['version','revision','lesson_id','answers','finish'].includes(k))||p.version!==c.version||!Number.isInteger(p.revision))fail('Utbildningen har ändrats. Öppna den igen.',409);
+ db.exec('BEGIN IMMEDIATE');try{let r=progress(uid,c);if((r?.revision||0)!==p.revision)fail('Framstegen har ändrats i ett annat fönster. Öppna utbildningen igen.',409);const lessons=new Set(r?.lessons||[]),answers={...(r?.answers||{})};if(p.lesson_id!==undefined){if(!c.lessons.some(l=>l.id===p.lesson_id))fail('Ogiltigt avsnitt.');lessons.add(p.lesson_id)}
+ if(p.answers!==undefined){if(!p.answers||Array.isArray(p.answers)||typeof p.answers!=='object')fail('Ogiltiga svar.');for(const [id,value] of Object.entries(p.answers)){const q=c.questions.find(q=>q.id===id);if(!q||!Number.isInteger(value)||value<0||value>=q.options.length)fail('Ogiltigt svar.');answers[id]=value}}
+ if(p.finish!==undefined&&typeof p.finish!=='boolean')fail('Ogiltigt avslut.');const feedback=c.questions.filter(q=>answers[q.id]!==undefined).map(q=>({id:q.id,correct:answers[q.id]===q.correct,explanation:q.explanation,sources:q.sources})),passed=c.questions.every(q=>answers[q.id]===q.correct)&&c.lessons.every(l=>lessons.has(l.id)),completed=r?.completed_at||(p.finish&&passed?now():null),started=r?.started_at||now();
+ db.prepare('INSERT INTO academy_progress(user_id,course_id,version,started_at,updated_at,completed_at,lessons,answers,revision) VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(user_id,course_id,version) DO UPDATE SET updated_at=excluded.updated_at,completed_at=excluded.completed_at,lessons=excluded.lessons,answers=excluded.answers,revision=academy_progress.revision+1').run(uid,c.id,c.version,started,now(),completed,JSON.stringify([...lessons]),JSON.stringify(answers));db.exec('COMMIT');return {progress:progress(uid,c),feedback,passed,completion_blocked:Boolean(p.finish&&!passed)}
+ }catch(e){db.exec('ROLLBACK');throw e}}
+ function setBeta(actor,uid,p){if(!manager(actor))fail('Endast styrelsen och superadmin hanterar Beta-testare.',403);const target=db.prepare('SELECT id,role,active FROM users WHERE id=?').get(uid);if(!target||db.prepare("SELECT 1 FROM engagements WHERE user_id=? AND status='purged'").get(uid))fail('Volontären finns inte.',404);if(!canManageAccount(actor,target))fail('Endast superadmin ändrar administratörskonton.',403);if(!p||typeof p.enabled!=='boolean'||Object.keys(p).some(k=>k!=='enabled'))fail('Välj om personen ska vara Beta-testare.');if(p.enabled)db.prepare('INSERT INTO academy_beta VALUES(?,?,?) ON CONFLICT(user_id) DO NOTHING').run(uid,actor.id,now());else db.prepare('DELETE FROM academy_beta WHERE user_id=?').run(uid);return {beta_tester:beta(uid)}}
+ return {access,manager,metadata,beta,summary,catalog,save,setBeta};
+}
