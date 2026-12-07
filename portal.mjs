@@ -444,6 +444,29 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     registry.prepare('UPDATE portal_sessions SET selected=? WHERE token=?').run(target,incomingToken);return send({ok:true});
    }else if(/^\/api\/portal\/news\/\d+\/dismiss$/.test(url.pathname)&&req.method==='POST'){
     if(!p)fail('Logga in för att fortsätta.',401);if(!house(target)||!access(p,target))fail('Du saknar åtkomst till katthemmet.',403);const fields=json(payload);portalNews.dismiss(target,p,Number(url.pathname.split('/')[4]),fields.revision);return send({ok:true});
+   }else if(url.pathname==='/api/portal/volunteer-directory'&&req.method==='GET'){
+    if(!p)fail('Logga in för att fortsätta.',401);
+    const homes=houses().filter(h=>['admin','superadmin'].includes(access(p,h.id)));
+    if(homes.length<2)fail('Du behöver adminbehörighet i minst två katthem.',403);
+    const people=new Map(),shadow=registry.prepare('SELECT source,user_id FROM shadows WHERE target=? AND local_id=?');
+    const grant=registry.prepare('SELECT 1 FROM grants WHERE source=? AND user_id=? AND target=?');
+    const retired=registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?');
+    for(const home of homes){
+     const rows=workers.get(home.id).db.prepare(`SELECT m.id,m.name,m.user_id,m.board_role,u.role,u.active,COALESCE(e.status,m.status) status
+      FROM member_profiles m LEFT JOIN users u ON u.id=m.user_id LEFT JOIN engagements e ON e.user_id=u.id
+      WHERE e.status IS NULL OR e.status<>'purged'`).all();
+     for(const row of rows){
+      const link=row.user_id?shadow.get(home.id,row.user_id):null;
+      if(row.user_id&&retired.get(home.id,row.user_id))continue;
+      if(link&&!grant.get(link.source,link.user_id,home.id))continue;
+      const key=row.user_id?`account:${link?.source||home.id}:${link?.user_id||row.user_id}`:`profile:${home.id}:${row.id}`;
+      const person=people.get(key)||{name:row.name,profiles:[]};
+      if(!link)person.name=row.name;
+      person.profiles.push({home:home.id,id:row.id,role:row.board_role!=='none'?'board':row.role,status:row.active===0&&row.status==='active'?'inactive':row.status});
+      people.set(key,person);
+     }
+    }
+    return send({homes,people:[...people.values()].sort((a,b)=>a.name.localeCompare(b.name,'sv'))});
    }else if(url.pathname.startsWith('/api/portal/transfers')){
     if(!p)fail('Logga in för att fortsätta.',401);const allowed=houses().filter(h=>['admin','superadmin'].includes(access(p,h.id)));if(allowed.length<2)fail('Du behöver adminbehörighet i båda katthemmen.',403);
     if(url.pathname==='/api/portal/transfers'&&req.method==='GET'){const users=[];for(const h of allowed){const w=await worker(h.id);for(const u of w.db.prepare("SELECT id,name,email,role,active FROM users WHERE active=1 AND role='volunteer' ORDER BY name").all())if(!registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(h.id,u.id)&&!registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(h.id,u.id))users.push({...u,source:h.id})}return send({shelters:allowed,users})}

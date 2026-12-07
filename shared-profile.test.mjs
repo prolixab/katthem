@@ -13,6 +13,15 @@ test('Gemensam profil: tvåvägsredigering, revisionsskydd, rollskydd och korrek
  const b=(await(await call('portal/manage/shelters','POST',{name:'Värnamo',address:'Testgatan'},sa)).json()).id,c=(await(await call('portal/manage/shelters','POST',{name:'Hem C',address:'C'},sa)).json()).id;
  for(const [uid,role] of [[2,'admin'],[3,'volunteer']])assert.equal((await call('portal/manage/grants','POST',{source:'huskvarna',user_id:uid,target:b,role,enabled:true},sa)).status,200);
  let bs=await state(admin,b),homeState=await state(sa),person=bs.members.find(m=>m.email==='person3@test.local');assert.ok(person.shared_profile);const localId=person.user_id,rootId=homeState.members.find(m=>m.user_id===3).id;assert.deepEqual(Object.fromEntries(bs.portal.shelters.map(h=>[h.name,h.volunteer_count])),{Huskvarna:4,Värnamo:2});assert.equal(homeState.portal.shelters.find(h=>h.id===c).volunteer_count,0);
+ assert.equal((await call('portal/volunteer-directory','GET',null,vol)).status,403);
+ assert.equal((await call('portal/volunteer-directory','GET',null,coord)).status,403);
+ const directory=await(await call('portal/volunteer-directory','GET',null,admin,b)).json();
+ assert.deepEqual(directory.homes.map(h=>h.id).sort(),['huskvarna',b].sort());
+ const listed=directory.people.filter(p=>p.name===person.name);
+ assert.equal(listed.length,1);
+ assert.deepEqual(listed[0].profiles.map(p=>p.home).sort(),['huskvarna',b].sort());
+ assert.ok(listed[0].profiles.every(p=>p.role==='volunteer'&&p.status==='active'));
+ assert.ok(!JSON.stringify(directory).includes('person3@test.local'));
  assert.deepEqual(person.linked_shelters,[{name:'Huskvarna',status:'home'}]);
  assert.deepEqual(homeState.members.find(m=>m.id===rootId).linked_shelters,[{name:'Värnamo',status:'granted'}]);
  assert.deepEqual(homeState.members.find(m=>m.user_id===4).linked_shelters,[]);

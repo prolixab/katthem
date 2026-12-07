@@ -16,6 +16,9 @@ test('Passknappar: bara dagens aktiva pass och escape av namn i formuläret',()=
 test('Visningsdator: kopierad länk räcker inte, koder går ut och SA-godkännande kan ersättas och återkallas',()=>{
  const db=fixture();let now=1900000000000;try{const m=createScheduleDisplay(db,{now:()=>now}),link=m.configure('a',{revision:0,show_names:true},true);
  assert.throws(()=>m.authorizeDevice('a',link.key),{code:'DEVICE_REQUIRED'});const first=m.enroll('a',link.key);assert.equal(first.approved,false);assert.match(first.pairing_code,/^[A-F0-9]{10}$/);assert.ok(!JSON.stringify(db.prepare('SELECT * FROM display_devices').get()).includes(first.token));assert.ok(!JSON.stringify(db.prepare('SELECT * FROM display_devices').get()).includes(first.pairing_code));
+ const reopened=m.enroll('a',link.key,first.token);
+ assert.equal(reopened.pairing_code,first.pairing_code);
+ assert.equal(reopened.pairing_expires,first.pairing_expires);
  assert.equal(m.bind('a',{revision:1,device_revision:0,pairing_code:first.pairing_code,label:'  Värnamo – schemadator  '}).device_label,'Värnamo – schemadator');
  assert.throws(()=>m.renameDevice('a',{revision:1,device_revision:1,previous_label:'',label:'Inaktuellt'}),{status:409});
  const renamed=m.renameDevice('a',{revision:1,device_revision:1,previous_label:'Värnamo – schemadator',label:'Skärmen i entrén'});

@@ -31,7 +31,13 @@ export function createScheduleDisplay(registry,{now=()=>Date.now()}={}){
   const existing=typeof token==='string'&&/^[a-f0-9]{64}$/.test(token)?registry.prepare('SELECT * FROM display_devices WHERE home=? AND token_hash=? AND link_hash=?').get(home,digest(token),digest(key)):null;
   if(existing?.approved)return {approved:true};
   if(!existing&&registry.prepare('SELECT count(*) n FROM display_devices WHERE home=? AND approved=0').get(home).n>=10)fail('Flera registreringar väntar. Försök igen om tio minuter.',429);
-  const deviceToken=existing?token:randomBytes(32).toString('hex'),code=randomBytes(5).toString('hex').toUpperCase(),expires=now()+600000;
+  const deviceToken=existing?token:randomBytes(32).toString('hex');
+  const pairingCode=expiry=>createHmac('sha256',deviceToken).update('display-pairing:'+expiry).digest('hex').slice(0,10).toUpperCase();
+  // Keep the displayed code valid across a reload while its registration is pending.
+  if(existing&&existing.pair_hash===digest(pairingCode(existing.pair_expires))){
+   return {approved:false,pairing_code:pairingCode(existing.pair_expires),pairing_expires:existing.pair_expires};
+  }
+  const expires=now()+600000,code=pairingCode(expires);
   registry.prepare('INSERT INTO display_devices(home,token_hash,link_hash,pair_hash,pair_expires,expires) VALUES(?,?,?,?,?,?) ON CONFLICT(home,token_hash) DO UPDATE SET pair_hash=excluded.pair_hash,pair_expires=excluded.pair_expires,expires=excluded.expires').run(home,digest(deviceToken),digest(key),digest(code),expires,now()+365*86400000);
   return {approved:false,pairing_code:code,pairing_expires:expires,token:deviceToken};
  }
@@ -46,7 +52,7 @@ export function createScheduleDisplay(registry,{now=()=>Date.now()}={}){
   registry.exec('BEGIN IMMEDIATE');try{
    const row=registry.prepare('SELECT * FROM schedule_displays WHERE home=?').get(home);if(!row?.key_hash||row.revision!==p.revision||row.device_revision!==p.device_revision)fail('Inställningen har ändrats. Öppna den igen.',409);
    if(remove)registry.prepare('DELETE FROM display_devices WHERE home=?').run(home);
-   else{const device=registry.prepare('SELECT * FROM display_devices WHERE home=? AND link_hash=? AND pair_hash=? AND pair_expires>? AND approved=0').get(home,row.key_hash,digest(p.pairing_code.replace(/[ -]/g,'').toUpperCase()),now());if(!device)fail('Koden är ogiltig eller har gått ut. Hämta en ny kod på visningsdatorn.',409);registry.prepare('DELETE FROM display_devices WHERE home=? AND token_hash<>?').run(home,device.token_hash);registry.prepare('UPDATE display_devices SET approved=1,pair_hash=NULL,pair_expires=0,label=? WHERE home=? AND token_hash=?').run(label,home,device.token_hash)}
+   else{const device=registry.prepare('SELECT * FROM display_devices WHERE home=? AND link_hash=? AND pair_hash=? AND pair_expires>? AND approved=0').get(home,row.key_hash,digest(p.pairing_code.replace(/[ -]/g,'').toUpperCase()),now());if(!device)fail('Registreringskoden är ogiltig eller har gått ut. Kontrollera valt katthem och hämta en aktuell kod på visningsdatorn via samma länk.',409);registry.prepare('DELETE FROM display_devices WHERE home=? AND token_hash<>?').run(home,device.token_hash);registry.prepare('UPDATE display_devices SET approved=1,pair_hash=NULL,pair_expires=0,label=? WHERE home=? AND token_hash=?').run(label,home,device.token_hash)}
    registry.prepare('UPDATE schedule_displays SET device_revision=device_revision+1 WHERE home=?').run(home);registry.exec('COMMIT');return status(home);
   }catch(error){registry.exec('ROLLBACK');throw error}
  }
