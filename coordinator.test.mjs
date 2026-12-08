@@ -41,7 +41,7 @@ test('Samordnare: begränsad bemanning, skyddade adminfunktioner och separat åt
 
  for(const [route,method,body] of [['slots','POST',payload],['slots/'+slot.id,'PATCH',payload],['users/3','PATCH',{active:false}],['users/2','PATCH',{role:'superadmin'}],['engagements/3/introduction-status','PATCH',{completed:true,revision:0}],['shift-routines','PUT',{}],['checklist/template','GET'],['email-settings','GET'],['export','GET'],['portal/manage','GET']])assert.equal((await call(route,method,body,coord)).status,403,route);
  const localEventResponse=await call('slots','POST',{...payload,kind:'event',title:'Lokalt event'},sa);const localEvent=(await localEventResponse.json()).slots.find(s=>s.title==='Lokalt event');assert.equal((await call('bookings','POST',{slotId:localEvent.id,userId:3},coord)).status,403);
- const home=(await(await call('portal/manage/shelters','POST',{name:'Hem B',address:'B-gatan'},sa)).json()).id;
+ const home=(await(await call('portal/manage/shelters','POST',{organization_id:'varnamo-huskvarna',name:'Hem B',address:'B-gatan'},sa)).json()).id;
  assert.equal((await call('state','GET',null,coord,home)).status,403);assert.equal((await call('portal/manage/grants','POST',{source:'huskvarna',user_id:2,target:home,role:'coordinator',enabled:true},sa)).status,200);
  const secondBefore=await(await call('state','GET',null,coord,home)).json(),shadowId=secondBefore.user.id;
  assert.equal((await call('portal/coordinators/'+shadowId,'PATCH',{enabled:false},admin,home)).status,403);

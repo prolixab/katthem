@@ -136,14 +136,14 @@ main h1,main h2,.sidebar .brand-copy>strong{color:var(--green)}
 @media(max-width:600px){.member-alphabet{flex-wrap:nowrap;overflow-x:auto;padding:4px 2px 8px;gap:2px;max-width:100%}.member-alphabet button{min-width:44px;min-height:44px;flex:0 0 44px}.member-letter-section>h3{font-size:21px}}
 
 /* Let real content wrap instead of widening the mobile viewport. */
-.layout{grid-template-columns:235px minmax(0,1fr)}
+.layout{grid-template-columns:270px minmax(0,1fr)}
 main,.sidebar,.panel,.stat,.list-row>*,.actions,.toolbar>*,.topline>*,.form-grid>*{min-width:0}
 main,.sidebar,dialog{overflow-wrap:anywhere}
 input,select,textarea{min-width:0;max-width:100%}
 .export-link{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .legend{flex-wrap:wrap;row-gap:8px}
 #toast{max-width:calc(100vw - 32px);overflow-wrap:anywhere}
-@media(min-width:851px) and (max-width:1150px){.layout{grid-template-columns:195px minmax(0,1fr)}}
+
 @media(max-width:850px){
  .sidebar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center}
  .sidebar .brand-home{max-width:100%;width:100%}
@@ -169,11 +169,11 @@ input,select,textarea{min-width:0;max-width:100%}
 .sidebar>.nav{flex-wrap:nowrap}
 @media(min-width:851px){
  .layout>main{grid-column:2}
- .sidebar{position:fixed;inset:0 auto 0 0;width:235px;height:100vh;height:100dvh;max-height:100dvh;overflow:hidden;z-index:20}
+ .sidebar{position:fixed;inset:0 auto 0 0;width:270px;height:100vh;height:100dvh;max-height:100dvh;overflow:hidden;z-index:20}
  .sidebar>.brand-home{flex-shrink:0}
  .sidebar>.nav{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 }
-@media(min-width:851px) and (max-width:1150px){.sidebar{width:195px}}
+
 @media(max-width:850px){
  .sidebar{position:sticky;top:0;z-index:20;height:auto;max-height:100vh;max-height:100dvh;overflow:hidden;align-items:start;grid-template-rows:auto minmax(0,1fr);padding-top:calc(16px + env(safe-area-inset-top,0px));box-shadow:0 2px 8px #0000000a}
  .sidebar>.brand-home,.sidebar>.menu-toggle{align-self:center}
@@ -239,3 +239,14 @@ form [hidden]{display:none}
 .academy-illustration{margin:24px 0;border:1px solid #e1e4dc;border-radius:12px;overflow:hidden;background:#faf8f2}.academy-illustration img{display:block;width:100%;height:auto;object-fit:contain}.academy-illustration figcaption{padding:16px 20px;line-height:1.55}.academy-illustration figcaption p{margin:8px 0 0}.academy-ai-label{display:inline-block;font-size:.75rem;letter-spacing:.04em;font-weight:700;color:#566257}
 .academy-report-heading{display:flex;align-items:end;gap:16px;justify-content:space-between}.academy-report-heading label{flex:1;max-width:620px;min-width:0}.academy-report-heading select{width:100%;min-width:0}.academy-report-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0}.academy-report-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;padding:18px;text-align:left;background:#f4f6f7;border:1px solid #e1e6e5;border-radius:12px;color:inherit}.academy-report-tile strong{font-size:2rem;line-height:1}.academy-report-tile small{font-weight:400}.academy-report-tile.is-selected,.academy-report-extra button[aria-pressed=true]{border-color:var(--primary,#244e43);box-shadow:inset 0 0 0 1px var(--primary,#244e43);background:#edf3ef}.academy-report-extra{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}.academy-report-extra strong{margin-left:10px}.academy-report-people{list-style:none;padding:0;margin:20px 0 0}.academy-report-people>li{padding:20px 0;border-top:1px solid #e1e5df}.academy-report-person-heading{display:flex;align-items:start;gap:16px;justify-content:space-between}.academy-report-person-heading p{margin:5px 0}.academy-report-person-heading button{flex-shrink:0}.academy-report-person-progress{display:flex;gap:12px;align-items:center;margin:14px 0;font-size:.9rem}.academy-report-person-progress progress{width:150px;max-width:40%;accent-color:var(--primary,#244e43)}.academy-report-dates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:.9rem}.academy-report-dates dt{color:#607064}.academy-report-dates dd{margin:4px 0 0}.academy-report-months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;list-style:none;padding:0}.academy-report-months li{display:flex;flex-direction:column;gap:10px;background:#f4f6f7;padding:15px;border-radius:10px}.academy-report-months strong{font-size:1.6rem}@media(max-width:600px){.academy-report-heading{align-items:stretch;flex-direction:column}.academy-report-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.academy-report-tile{padding:14px;min-width:0;overflow-wrap:anywhere}.academy-report-person-heading{flex-direction:column}.academy-report-person-progress{align-items:start;flex-direction:column}.academy-report-person-progress progress{width:100%;max-width:100%}.academy-report-dates{grid-template-columns:1fr}.academy-report-dates>div{display:flex;justify-content:space-between;gap:12px}.academy-report-months{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .academy-report-tile{display:grid;grid-template-rows:minmax(3.2em,auto) auto minmax(1.5em,auto);align-content:start;justify-content:stretch}
+
+/* Roomier desktop heading with compact navigation; mobile keeps its own spacing. */
+@media(min-width:851px){
+ .sidebar{padding:28px 18px 18px}
+ .sidebar .brand-home{margin-bottom:28px}
+ .sidebar .brand{gap:12px}
+ .sidebar .nav-group{margin-bottom:12px}
+ .sidebar .nav-items{gap:1px}
+ .sidebar .nav-group-label{margin-bottom:5px}
+ .sidebar .nav .nav-items button,.sidebar .nav .account-navigation button{padding:7px 10px;min-height:36px}
+}

@@ -25,7 +25,7 @@ test('Automatiska pass: admin/SA, tenantisolering, nygenerering och bevarade bok
  try{portal=await createPortal({dataDir:dir,port:0,env:{...process.env,NODE_ENV:'test',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});const base='http://127.0.0.1:'+portal.server.address().port;
  const call=(route,method='GET',body,cookie,home)=>fetch(base+'/api/'+route,{method,headers:{...(cookie?{cookie}:{}),...(home?{'X-Katthem':home}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
  const login=async id=>{const r=await call('login','POST',{email:'person'+id+'@test.local',password});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};const sa=await login(1),vol=await login(2),coord=await login(3),admin=await login(4);
- const home=(await(await call('portal/manage/shelters','POST',{name:'Annat hem',address:'Testgatan'},sa)).json()).id;
+ const home=(await(await call('portal/manage/shelters','POST',{organization_id:'varnamo-huskvarna',name:'Annat hem',address:'Testgatan'},sa)).json()).id;
  for(const cookie of [undefined,vol,coord])assert.equal((await call('automatic-schedule','PUT',{social:false,meeting:false,revision:0},cookie)).status,cookie?403:401);
  assert.equal((await call('automatic-schedule','PUT',{social:false,meeting:false,revision:0},admin,home)).status,403);
  const before=await(await call('state','GET',null,sa)).json(),meeting=before.slots.find(s=>s.volunteer_meeting&&!s.cancelled&&new Date(s.date+'T'+s.start)>new Date());assert.ok(meeting);assert.equal(meeting.start,'15:30');assert.equal(meeting.end,'16:30');assert.equal((await call('bookings','POST',{slotId:meeting.id,userId:1,confirmOverlap:true},sa)).status,200);

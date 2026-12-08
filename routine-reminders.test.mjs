@@ -20,7 +20,7 @@ test('Påminnelse-API: admin/SA hanterar, volontär/samordnare läser, hem och o
  assert.equal((await call('routine-reminders','POST',fields)).status,401);
  const created=await call('routine-reminders','POST',fields,admin);assert.equal(created.status,200,await created.clone().text());const row=(await created.json()).routine_reminders[0];assert.equal((await state(vol)).routine_reminders[0].title,fields.title);
  assert.equal((await call('routine-reminders','POST',{...fields,title:'Samtidig'},sa)).status,200);assert.equal((await state()).routine_reminders.length,2);
- const home=(await(await call('portal/manage/shelters','POST',{name:'Hem B',address:'B-gatan'},sa)).json()).id;assert.deepEqual((await state(sa,home)).routine_reminders,[]);
+ const home=(await(await call('portal/manage/shelters','POST',{organization_id:'varnamo-huskvarna',name:'Hem B',address:'B-gatan'},sa)).json()).id;assert.deepEqual((await state(sa,home)).routine_reminders,[]);
  assert.equal((await call('routine-reminders/'+row.id,'PUT',{...fields,title:'Ändrad',revision:row.revision},admin)).status,200);
  assert.equal((await call('routine-reminders/'+row.id,'DELETE',{revision:row.revision},admin)).status,409);
  assert.equal((await call('routine-reminders/'+row.id,'DELETE',{revision:row.revision+1},vol)).status,403);

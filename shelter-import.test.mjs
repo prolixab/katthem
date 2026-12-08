@@ -28,7 +28,7 @@ test('Katthemsimport: admin är lokal, SA kan fördela och återförsök ändrar
  try{portal=await createPortal({dataDir:dir,port:0,env:{...process.env,NODE_ENV:'test',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});const base='http://127.0.0.1:'+portal.server.address().port;
  const call=(route,method='GET',body,cookie,home)=>fetch(base+'/api/'+route,{method,headers:{...(cookie?{cookie}:{}),...(home?{'X-Katthem':home}:{}),...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
  const login=async id=>{const r=await call('login','POST',{email:'person'+id+'@test.local',password});assert.equal(r.status,200);return r.headers.get('set-cookie').split(';')[0]};
- const sa=await login(1),admin=await login(2),vol=await login(3),coord=await login(4),home=(await(await call('portal/manage/shelters','POST',{name:'Värnamo',address:'B-gatan'},sa)).json()).id;
+ const sa=await login(1),admin=await login(2),vol=await login(3),coord=await login(4),home=(await(await call('portal/manage/shelters','POST',{organization_id:'varnamo-huskvarna',name:'Värnamo',address:'B-gatan'},sa)).json()).id;
  const p={csv:'namn;e-post;katthem;grön\nAnna;anna@import.local;Huskvarna;ja\nErik;erik@import.local;Värnamo;nej\nSara;sara@import.local;Jönköping;nej\nOkänd;okand@import.local;Småland;nej\nSaknad;saknad@import.local;;nej\nAnna igen;anna@import.local;Huskvarna;nej',green:false};
  assert.equal((await call('portal/import-preview','POST',p)).status,401);for(const cookie of [vol,coord])assert.equal((await call('portal/import-preview','POST',p,cookie)).status,403);
  assert.equal((await call('portal/import-preview','POST',{...p,mode:'distributed'},admin)).status,403);
