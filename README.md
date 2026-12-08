@@ -255,6 +255,8 @@ I volontärlistan och i den öppnade profilen visar Kopplade katthem vilka andra
 
 **Gemensam volontärlista** under Volontärer visas för admin och superadmin som administrerar minst två hem. Sök på namn och visa alla tillgängliga hem eller ett valt hem. En uttryckligen kopplad person visas på en rad med roll och status per hem. Profillänken öppnar valt hems profil. Separata konton med samma namn eller e-post sammanförs inte. Samordnare med tillgång till flera hem använder det gemensamma urvalet under Bemanning.
 
+I volontärlistan hoppar du mellan namnsektionerna med bokstavsgenvägarna. Välj **Till bokstäverna** vid en sektionsrubrik för att gå tillbaka till genvägarna.
+
 Superadmin kan välja **Gallra direkt** under **Engagemang och status** i en avslutad profil. Bekräfta med personens e-postadress. Åtgärden använder samma gallring som den schemalagda körningen och gäller det valda katthemmet, även när profilen har en historikkoppling. Bokningar som pågår eller ligger framåt i tiden, administratörsuppdrag och gallringsundantag spärrar åtgärden. Kontouppgifter som krävs för åtkomst i ett annat katthem kan behöva sparas.
 
 Fullständig backup: stoppa portalen och kopiera hela DATA_DIR, inklusive shelters.sqlite, katthem.sqlite, shelters/ och varje hems e-postfiler/nycklar. En CSV-export gäller bara valt hem och innehåller inte central behörighetskonfiguration. Kör en portal per datamapp, inte flera repliker. Vid första uppgraderingen behöver tidigare inloggade logga in på nytt. Inga ytterligare katthem eller personliga tilldelningar skapas utan att superadmin gör det i gränssnittet.
