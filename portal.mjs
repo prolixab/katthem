@@ -149,7 +149,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    for(const home of data.portal.shelters){if(!['admin','superadmin'].includes(access(p,home.id)))continue;const w=await worker(home.id),session=await localSession(p,home.id),response=await fetch(w.address+'/api/volunteer-status',{headers:{'x-portal-secret':secret,cookie:'session='+session}});if(!response.ok)continue;const result=await response.json(),eligible=new Set(volunteerAccounts(home.id).map(u=>u.id)),totals=summarizeVolunteerStatus(result.users.filter(u=>eligible.has(u.id)));home.volunteer_status=totals;}
   }
 
-  if(p&&data.user&&Array.isArray(data.slots)){const shared=sharedEvents.list(p,target),range=data.schedule_range;data.shared_events=shared;data.slots=[...data.slots,...shared.filter(e=>!range||e.mine||e.date>=range.start&&e.date<=range.end)];if(data.upcoming_events)data.upcoming_events=[...data.upcoming_events,...shared];data.event_options=eventOptions(p);}
+  if(p&&Array.isArray(data.slots)){const shared=sharedEvents.list(p,target),range=data.schedule_range;data.shared_events=shared;data.slots=[...data.slots,...shared.filter(e=>!range||e.mine||e.date>=range.start&&e.date<=range.end)];if(data.upcoming_events)data.upcoming_events=[...data.upcoming_events,...shared];if(data.user)data.event_options=eventOptions(p);}
   const local=await worker(target),emails=new Map();
   for(const link of registry.prepare('SELECT * FROM shadows WHERE target=?').all(target)){
    const alias=local.db.prepare('SELECT email FROM users WHERE id=?').get(link.local_id)?.email;

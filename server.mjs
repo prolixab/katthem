@@ -368,6 +368,7 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/schedule'&&req.method==='GET'){
   const range=scheduleRange(url.searchParams);ensureOpenHouse();schedule.ensure();
   const counts=completedCounts(),greenIds=scheduleGreenIds(counts);
+  if(url.searchParams.get('compact')==='week')return send({...scheduleData(db,user,greenIds,range,true),schedule_range:range,booking_settings:bookingSettings.get()});
   return send({...scheduleData(db,user,greenIds,range,true),volunteer_status:isAdmin(user)?volunteerStatusTotals(volunteerStatusRows(counts)):undefined,schedule_range:range,modules:{presence:presence.snapshot(user.id,{manage:isSuperAdmin(user)})},activity_settings:activitySettings.get(),age_warnings:isAdmin(user)?agePolicy.issues():undefined,introduction_pending:pendingIntroductions(user),registration_pending_count:isAdmin(user)?volunteerRegistration.pendingCount():undefined,slideshow:slideshow.list(),shift_routines:shiftRoutines(),routine_reminders:routineReminders.list(),automatic_schedule:automaticSchedule.get(),booking_settings:bookingSettings.get(),user:publicUser(user,counts),branding:branding.get(),door_code:shelterFor(user.id).door,routine:engagements.routine(),checklist:{...checklist.forUser(user.id),checked_items:db.prepare('SELECT item_id FROM checklist_progress WHERE user_id=?').all(user.id).map(r=>r.item_id)},news:news.visible(user.id),bulletin_board:news.board()});
  }
  if(url.pathname==='/api/activity-followup/me'){
