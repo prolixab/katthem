@@ -37,7 +37,7 @@ function clearPresence(){if(qrTimer)clearTimeout(qrTimer);qrTimer=null;const pan
 let profileRevision=null;
 function applyDisplayBranding(branding){
  const logo=document.getElementById('display-logo');
- const colors={'--primary':branding?.primary,'--background':branding?.background,'--ink':branding?.text,'--accent':branding?.accent,'--on-primary':branding?.on_primary};
+ const colors={'--primary':branding?.primary,'--background':branding?.background,'--ink':branding?.text,'--accent':branding?.accent,'--on-primary':branding?.on_primary,'--surface':branding?.surface};
  const style=document.documentElement.style;
  for(const [property,color] of Object.entries(colors)){
   if(color)style.setProperty(property,color);

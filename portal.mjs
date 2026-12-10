@@ -231,7 +231,14 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const allowed=link?(link.allowed_homes?JSON.parse(link.allowed_homes):[home]).filter(id=>house(id)):[];
     if(!home||!house(home)||!allowed.length||(selected&&!allowed.includes(selected)))fail('Registreringslänken är stängd eller ogiltig. Be katthemmet om en ny länk.',403);
     limitRate('registration:'+req.socket.remoteAddress,req.method==='POST'?10:60);
-    if(req.method==='GET')return send({shelter:house(allowed.length===1?allowed[0]:home).name,shelters:allowed.map(id=>({id,name:house(id).name})),selected_shelter:allowed.length===1?allowed[0]:null});
+    if(req.method==='GET'){
+     const brandingHome=allowed.length===1?allowed[0]:home,w=await worker(brandingHome);
+     const {primary,background,text,accent,logo}=readBranding(w.db);
+     return send({shelter:house(brandingHome).name,shelters:allowed.map(id=>({id,name:house(id).name})),
+      selected_shelter:allowed.length===1?allowed[0]:null,branding:{primary,background,text,accent,logo,
+       on_primary:contrast(primary,'#ffffff')>=4.5?'#ffffff':'#000000',
+       surface:contrast(text,'#ffffff')>=4.5?'#ffffff':background}});
+    }
     if(allowed.length>1&&!selected)fail('Välj vilket katthem du vill tillhöra.');
     const destination=selected||allowed[0],fields=json(await bytes(req)),w=await worker(destination),response=await fetch(w.address+'/api/_registration',{method:'POST',headers:{'x-portal-secret':secret,'x-registration-proof':secret,'content-type':'application/json'},body:JSON.stringify(fields)}),result=await response.json();return send(result,response.status);
    }
@@ -260,7 +267,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const branding=readBranding(w.db);
     if(url.searchParams.get('profile')!==String(branding.revision)){
      const {primary,background,text,accent,logo,revision}=branding;
-     data.branding={primary,background,text,accent,logo,revision,on_primary:contrast(primary,'#ffffff')>=4.5?'#ffffff':'#000000'};
+     data.branding={primary,background,text,accent,logo,revision,on_primary:contrast(primary,'#ffffff')>=4.5?'#ffffff':'#000000',surface:contrast(text,'#ffffff')>=4.5?'#ffffff':background};
     }
     const module=w.db.prepare('SELECT enabled,revision FROM presence_settings WHERE id=1').get();
     if(module?.enabled&&config.device_hash){const ticket=tickets.issue(home,config.device_hash,config.device_revision,module.revision),link=new URL('/',origin);link.searchParams.set('shelter',home);link.hash='narvaro/'+ticket.token;const cacheKey=home+':'+ticket.token;for(const [id,value] of displayQrCache)if(value.expires_at<=Date.now())displayQrCache.delete(id);let cached=displayQrCache.get(cacheKey);if(!cached){const {default:QR}=await import('qrcode');cached={png:await QR.toDataURL(link.href,{width:384,margin:4,errorCorrectionLevel:'M'}),expires_at:ticket.expires_at};displayQrCache.set(cacheKey,cached)}data.presence={link:link.href,png:cached.png,expires_at:ticket.expires_at,remaining_ms:Math.max(0,ticket.expires_at-Date.now())};if(config.allow_checkin)data.checkin={day:data.today,options:displayChoices(w.db,home,key).map(({booking_id,...option})=>option)};}

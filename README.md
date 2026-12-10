@@ -953,3 +953,6 @@ email_reminders i volontärprofilen har standard true och delas inom samma före
 Tillfälliga rutinpåminnelser har en uttrycklig critical-flagga som admin/SA kan välja. Den ger röd bakgrund och märkning Viktigt, även i passdialogen. Gamla påminnelser är vanliga tills de ändras. Medicinlistan på plats gäller fortfarande.
 Visningsskärmens passdialog har flerval med tomma kryssrutor. Servern verifierar alla val mot aktuell lista och samma pass och sparar hela gruppen atomärt. Högst 50 personer per bekräftelse; dubbletter skapar inte flera incheckningar. En gammal, manipulerad, annan-hems eller inaktiv bokning gör att inget i gruppen sparas. Samma enhetslås, daggräns, frivillighet och gallring som för enstaka incheckning gäller. Manualen är uppdaterad.
 Messenger-prefixet visas även i registreringsformuläret för nya volontärer. Fullständiga länkar stöds fortsatt där.
+
+### Gemensam grafisk profil
+Kattakademins utbildningsvy, statistik, administrativa paneler, formulär och dialoger använder portalens färger och kantstilar. Visningsschemat använder samma ton för kort och dialoger. Bemanningsvarningar och andra statusfärger behåller sin betydelse. Volontäranmälan använder registreringslänkens grafiska profil och logotyp. En länk till ett enda katthem använder det hemmets profil.
