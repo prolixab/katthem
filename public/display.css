@@ -25,3 +25,5 @@ button{background:var(--primary);color:var(--on-primary);border-radius:9px;font-
 #checkin-message{color:#263c35}
 button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 @media(max-width:650px){#display-logo{width:36px;height:36px}}
+
+.checkin-choices{display:grid;gap:8px;max-height:50vh;overflow:auto;border:0;padding:8px 0}.checkin-choices label{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:8px}.checkin-choices input{width:24px;height:24px;flex-shrink:0}#checkin-error{color:#9e211c}

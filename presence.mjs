@@ -36,12 +36,16 @@ export function createPresence(db,{now=()=>new Date(),canConfirm=uid=>Boolean(db
   for(const row of rows){if(!canConfirm(row.user_id))continue;if(!people.has(row.user_id))people.set(row.user_id,{name:row.name,labels:[]});people.get(row.user_id).labels.push(row.kind==='booked'?row.title:'Hjälper till utanför bokat pass')}
   return {enabled:true,day,can_confirm:canConfirm(uid),bookings,mine,people:[...people.values()],...(manage?{settings:config}:{})};
  }
- function confirm(uid,p){
+ function confirm(uid,p,{transaction=true}={}){
   if(!p||Object.keys(p).some(k=>!['kind','booking_id'].includes(k))||!['booked','spontaneous'].includes(p.kind)||p.kind==='booked'&&(!Number.isInteger(p.booking_id)||p.booking_id<1)||p.kind==='spontaneous'&&p.booking_id!==undefined)fail('Välj ett eget bokat pass idag eller en spontan insats.');
-  db.exec('BEGIN IMMEDIATE');try{requireEnabled();if(!canConfirm(uid))fail('Du behöver ett aktivt engagemang för att bekräfta att du hjälper till.',403);purge();const day=today();
+  if(transaction)db.exec('BEGIN IMMEDIATE');try{requireEnabled();if(!canConfirm(uid))fail('Du behöver ett aktivt engagemang för att bekräfta att du hjälper till.',403);purge();const day=today();
    if(p.kind==='booked'&&!db.prepare('SELECT b.id FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.id=? AND b.user_id=? AND s.date=? AND s.cancelled=0').get(p.booking_id,uid,day))fail('Välj ett av dina egna aktiva pass idag.');
-   db.prepare('INSERT OR IGNORE INTO presence_confirmations(user_id,day,kind,booking_id) VALUES(?,?,?,?)').run(uid,day,p.kind,p.kind==='booked'?p.booking_id:null);db.prepare('INSERT INTO presence_last(user_id,day) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET day=excluded.day').run(uid,day);db.exec('COMMIT');
-  }catch(error){db.exec('ROLLBACK');throw error}
+   db.prepare('INSERT OR IGNORE INTO presence_confirmations(user_id,day,kind,booking_id) VALUES(?,?,?,?)').run(uid,day,p.kind,p.kind==='booked'?p.booking_id:null);db.prepare('INSERT INTO presence_last(user_id,day) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET day=excluded.day').run(uid,day);if(transaction)db.exec('COMMIT');
+  }catch(error){if(transaction)db.exec('ROLLBACK');throw error}
+ }
+ function confirmMany(ids){
+  if(!Array.isArray(ids)||!ids.length||ids.length>50||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1))fail('Välj en eller flera bokningar från dagens pass.');
+  db.exec('BEGIN IMMEDIATE');try{const rows=ids.map(id=>db.prepare('SELECT id,user_id,slot_id FROM bookings WHERE id=?').get(id));if(rows.some(r=>!r)||new Set(rows.map(r=>r?.slot_id)).size!==1)fail('Listan har ändrats. Välj personer från samma pass igen.',409);for(const r of rows)confirm(r.user_id,{kind:'booked',booking_id:r.id},{transaction:false});db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}
  }
  function retract(uid,id){db.exec('BEGIN IMMEDIATE');try{requireEnabled();purge();const day=today(),result=db.prepare('DELETE FROM presence_confirmations WHERE id=? AND user_id=? AND day=?').run(id,uid,day);if(!result.changes)fail('Din bekräftelse finns inte längre.',404);if(!db.prepare('SELECT 1 FROM presence_confirmations WHERE user_id=? AND day=?').get(uid,day))db.prepare('DELETE FROM presence_last WHERE user_id=? AND day=?').run(uid,day);db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}}
  function last(uid){return settings().enabled?db.prepare('SELECT day FROM presence_last WHERE user_id=?').get(uid)?.day||null:null}
@@ -54,5 +58,5 @@ export function createPresence(db,{now=()=>new Date(),canConfirm=uid=>Boolean(db
   if(pathname==='/api/presence/qr'&&method==='GET')fail('QR-koden visas bara på en godkänd visningsskärm och byts varje minut.',403,'QR_ON_SCREEN');
   fail('Funktionen finns inte.',404);
  }
- return {settings,configure,snapshot,confirm,retract,last,purge,route};
+ return {settings,configure,snapshot,confirm,confirmMany,retract,last,purge,route};
 }

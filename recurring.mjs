@@ -24,7 +24,7 @@ export function createRecurringBookings(db,{recommendedLimit=()=>5,extraOverlap=
   const key=createHash('sha256').update(JSON.stringify({uid,rows,limit})).digest('hex');
   return {rows,key,recommended_limit:limit};
  }
- function book(uid,p,{validate=()=>{}}={}){
+ function book(uid,p,{validate=()=>{},onBooked=()=>{}}={}){
   db.exec('BEGIN IMMEDIATE');try{
    const plan=preview(uid,p);
    if(p.key!==plan.key)fail('Schemat har ändrats. Förhandsgranska bokningarna igen.',409,'STALE_RECURRING');
@@ -33,7 +33,7 @@ export function createRecurringBookings(db,{recommendedLimit=()=>5,extraOverlap=
    if(pending.some(r=>r.over_limit)&&p.confirmOverLimit!==true)fail('Bekräfta att du vill boka trots minst '+plan.recommended_limit+' anmälda.',409,'RECOMMENDED_LIMIT');
    if(pending.some(r=>r.overlap)&&p.confirmOverlap!==true)fail('Bekräfta att du vill boka överlappande pass.',409,'OVERLAPPING_BOOKING');
    for(const row of pending)db.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(uid,row.slot_id);
-   db.exec('COMMIT');return pending.length;
+   onBooked(pending);db.exec('COMMIT');return pending.length;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  return {preview,book};

@@ -1,7 +1,7 @@
 import {ageOnDay} from './age-policy.mjs';
 import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
 import {displayNames} from './display.mjs';
-export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=()=>Date.now()}){
+export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBooked=()=>{},now=()=>Date.now()}){
  db.exec(`CREATE TABLE IF NOT EXISTS shared_events(id INTEGER PRIMARY KEY,title TEXT NOT NULL,note TEXT NOT NULL,date TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,required INTEGER NOT NULL,capacity INTEGER NOT NULL DEFAULT 0,targets TEXT NOT NULL,organizers TEXT NOT NULL,goals TEXT NOT NULL DEFAULT '{}',cancelled INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS shared_event_bookings(event_id INTEGER NOT NULL REFERENCES shared_events(id),source TEXT NOT NULL,user_id INTEGER NOT NULL,home TEXT NOT NULL,PRIMARY KEY(event_id,source,user_id));`);
  if(!db.prepare('PRAGMA table_info(shared_events)').all().some(c=>c.name==='extra_info'))db.exec("ALTER TABLE shared_events ADD COLUMN extra_info TEXT NOT NULL DEFAULT ''");
  const fail=(message,status=400,code)=>{throw Object.assign(Error(message),{status,code})};
@@ -65,7 +65,7 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,now=
    const rows=bookingRows(e);if(rows.some(b=>same(b,person)))fail('Du är redan bokad på eventet.',409);
    assertEventCapacity({kind:'event',capacity:e.capacity},rows.length);assertAdults(e,[...rows,person]);
    if(hasOverlap(e,person,id)&&fields.confirmOverlap!==true)fail('Eventet överlappar en annan bokning. Vill du boka ändå?',409,'OVERLAPPING_BOOKING');
-   db.prepare('INSERT INTO shared_event_bookings VALUES(?,?,?,?)').run(id,person.source,person.user_id,home);db.exec('COMMIT');
+   db.prepare('INSERT INTO shared_event_bookings VALUES(?,?,?,?)').run(id,person.source,person.user_id,home);if(!same(p,person))onBooked({event:e,person,actor:p});db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function cancelBooking(p,id,person=p){

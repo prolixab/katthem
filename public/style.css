@@ -266,3 +266,5 @@ form [hidden]{display:none}
 .member-letter-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .member-letter-header .member-alphabet-back{min-height:44px;font-size:13px}
 #member-alphabet{scroll-margin-top:85px}
+
+.messenger-input{display:flex;align-items:center;gap:8px;min-width:0}.messenger-input>span{white-space:nowrap;font-size:.9em}.messenger-input input{min-width:0;flex:1}.routine-reminders .routine-reminder-critical{background:#ffebe8;color:#71251d;border:1px solid #c33c2d;border-left-width:5px;border-radius:8px;padding:16px;margin:12px 0}.routine-reminder-critical .small{color:#71251d}

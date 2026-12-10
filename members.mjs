@@ -10,6 +10,7 @@ export function createMembers(db){
  if(removed.some(c=>columns.has(c))){db.exec('PRAGMA secure_delete=ON;BEGIN IMMEDIATE');try{db.exec('DROP INDEX IF EXISTS member_number_unique');for(const field of removed)if(columns.has(field))db.exec('ALTER TABLE member_profiles DROP COLUMN '+field);db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}db.exec('VACUUM')}
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='shelter'))db.exec("ALTER TABLE member_profiles ADD COLUMN shelter TEXT NOT NULL DEFAULT ''");
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='animal_care_trained'))db.exec('ALTER TABLE member_profiles ADD COLUMN animal_care_trained INTEGER NOT NULL DEFAULT 0');
+ if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='email_reminders'))db.exec('ALTER TABLE member_profiles ADD COLUMN email_reminders INTEGER NOT NULL DEFAULT 1');
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='messenger_url'))db.exec("ALTER TABLE member_profiles ADD COLUMN messenger_url TEXT NOT NULL DEFAULT ''");
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='volunteer_bag'))db.exec('ALTER TABLE member_profiles ADD COLUMN volunteer_bag INTEGER NOT NULL DEFAULT 0');
  if(!db.prepare('PRAGMA table_info(member_profiles)').all().some(c=>c.name==='contact_focus'))db.exec("ALTER TABLE member_profiles ADD COLUMN contact_focus TEXT NOT NULL DEFAULT ''");
@@ -28,14 +29,15 @@ export function createMembers(db){
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- const list=()=>db.prepare('SELECT * FROM member_profiles ORDER BY name COLLATE NOCASE,id').all().map(m=>({...m,volunteer_bag:Boolean(m.volunteer_bag),animal_care_trained:Boolean(m.animal_care_trained),hide_birthday:Boolean(m.hide_birthday)}));
+ const list=()=>db.prepare('SELECT * FROM member_profiles ORDER BY name COLLATE NOCASE,id').all().map(m=>({...m,volunteer_bag:Boolean(m.volunteer_bag),animal_care_trained:Boolean(m.animal_care_trained),email_reminders:Boolean(m.email_reminders),hide_birthday:Boolean(m.hide_birthday)}));
  function save(id,p,{transaction=true,validateOnly=false}={}){
   const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status})};
   if(!p||typeof p!=='object')fail('Kontrollera volontärsuppgifterna.');
   const limits={name:100,email:254,phone:100,status:30,board_role:30,board_title:100,responsibilities:2000,note:3000,birth_date:10,shelter:150,messenger_url:500,contact_focus:20},data={};
-  const previousDetails=id===null?null:db.prepare('SELECT shelter,animal_care_trained,messenger_url,volunteer_bag,contact_focus,hide_birthday FROM member_profiles WHERE id=?').get(id);if(p.shelter===undefined)p={...p,shelter:previousDetails?.shelter||''};if(p.messenger_url===undefined)p={...p,messenger_url:previousDetails?.messenger_url||''};
+  const previousDetails=id===null?null:db.prepare('SELECT shelter,animal_care_trained,messenger_url,volunteer_bag,contact_focus,hide_birthday,email_reminders FROM member_profiles WHERE id=?').get(id);if(p.shelter===undefined)p={...p,shelter:previousDetails?.shelter||''};if(p.messenger_url===undefined)p={...p,messenger_url:previousDetails?.messenger_url||''};
   if(p.contact_focus===undefined)p={...p,contact_focus:previousDetails?.contact_focus||''};
   for(const [key,limit] of Object.entries(limits)){if(key==='birth_date'&&p[key]===undefined)p={...p,birth_date:''};if(typeof p[key]!=='string'||p[key].length>limit)fail('Kontrollera volontärsuppgifterna och textlängderna.');data[key]=p[key].trim()}
+  if(data.messenger_url&&!/^https?:/i.test(data.messenger_url)){if(!/^[A-Za-z0-9._-]{1,150}$/.test(data.messenger_url))fail('Ange ditt Messenger-användarnamn eller en giltig länk.');data.messenger_url='https://m.me/'+data.messenger_url}
   if(data.messenger_url){try{const url=new URL(data.messenger_url);if(url.protocol!=='https:'||url.username||url.password||url.port||!(['m.me','messenger.com','www.messenger.com'].includes(url.hostname)&&url.pathname!=='/'||['facebook.com','www.facebook.com','m.facebook.com'].includes(url.hostname)&&url.pathname.startsWith('/messages/t/')))throw Error();data.messenger_url=url.href}catch{fail('Ange en giltig HTTPS-länk till Messenger (m.me, messenger.com eller facebook.com/messages/t/), eller lämna fältet tomt.')}}
   if(!['','jonkoping','varnamo','both'].includes(data.contact_focus))fail('Välj giltigt kontaktansvar.');
   data.shelter=canonicalShelterName(data.shelter);
@@ -61,8 +63,9 @@ export function createMembers(db){
   if(p.animal_care_trained!==undefined&&typeof p.animal_care_trained!=='boolean')fail('Välj om djurvårdsutbildningen är genomgången.');data.animal_care_trained=p.animal_care_trained===undefined?Number(previousDetails?.animal_care_trained||0):Number(p.animal_care_trained);
   if(p.volunteer_bag!==undefined&&typeof p.volunteer_bag!=='boolean')fail('Välj om volontärspåsen har delats ut.');data.volunteer_bag=p.volunteer_bag===undefined?Number(previousDetails?.volunteer_bag||0):Number(p.volunteer_bag);
   if(p.hide_birthday!==undefined&&typeof p.hide_birthday!=='boolean')fail('Välj om födelsedagen ska döljas.');data.hide_birthday=p.hide_birthday===undefined?Number(previousDetails?.hide_birthday||0):Number(p.hide_birthday);
+  if(p.email_reminders!==undefined&&typeof p.email_reminders!=='boolean')fail('Välj om du vill få påminnelsemejl.');data.email_reminders=p.email_reminders===undefined?Number(previousDetails?.email_reminders??1):Number(p.email_reminders);
   if(validateOnly)return data;
-  const fields=[...Object.keys(limits),'user_id','animal_care_trained','volunteer_bag','hide_birthday'],values=fields.map(key=>data[key]);
+  const fields=[...Object.keys(limits),'user_id','animal_care_trained','volunteer_bag','hide_birthday','email_reminders'],values=fields.map(key=>data[key]);
   if(transaction)db.exec('BEGIN IMMEDIATE');try{
   if(data.user_id!==null)db.prepare('UPDATE users SET name=?,email=? WHERE id=?').run(data.name,data.email.toLowerCase(),data.user_id);
   if(id===null){const result=db.prepare('INSERT INTO member_profiles('+fields.join(',')+',updated_at) VALUES('+fields.map(()=>'?').join(',')+',?)').run(...values,Date.now());if(transaction)db.exec('COMMIT');return Number(result.lastInsertRowid)}

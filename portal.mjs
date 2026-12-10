@@ -79,9 +79,15 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  for(const h of houses())await worker(h.id);
  const portalNews=createPortalNews(registry,{shelter:house});
  const eventAccount=(source,id)=>{const w=workers.get(source);if(!w||registry.prepare('SELECT 1 FROM shadows WHERE target=? AND local_id=?').get(source,id)||registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(source,id))return null;return w.db.prepare('SELECT u.id,u.name,u.active,u.role,e.status,m.birth_date,m.adult_confirmed_at FROM users u LEFT JOIN engagements e ON e.user_id=u.id LEFT JOIN member_profiles m ON m.user_id=u.id WHERE u.id=?').get(id)};
- const sharedEvents=createPortalEvents(registry,{houses,account:eventAccount,access:(p,h)=>access(p,h),admin:(p,h)=>['admin','superadmin'].includes(access(p,h)),overlaps:(person,event,local)=>{
+ registry.exec('CREATE TABLE IF NOT EXISTS shared_booking_confirmations(id TEXT PRIMARY KEY,source TEXT NOT NULL,user_id INTEGER NOT NULL,event_id INTEGER NOT NULL REFERENCES shared_events(id) ON DELETE CASCADE,actor_source TEXT NOT NULL,actor_id INTEGER NOT NULL,delivered_at INTEGER)');
+ const sharedEvents=createPortalEvents(registry,{houses,account:eventAccount,onBooked:({event,person,actor})=>{registry.prepare('INSERT INTO shared_booking_confirmations(id,source,user_id,event_id,actor_source,actor_id) VALUES(?,?,?,?,?,?)').run(randomBytes(24).toString('hex'),person.source,person.user_id,event.id,actor.source,actor.user_id)},access:(p,h)=>access(p,h),admin:(p,h)=>['admin','superadmin'].includes(access(p,h)),overlaps:(person,event,local)=>{
   for(const [home,w] of workers){const id=home===person.source?person.user_id:registry.prepare('SELECT local_id FROM shadows WHERE source=? AND user_id=? AND target=?').get(person.source,person.user_id,home)?.local_id;if(id&&w.db.prepare('SELECT 1 FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>? AND s.id<>?').get(id,event.date,event.end,event.start,home===local?.home?local.id:-1))return true;}return false;
  }});
+ let sharedConfirmationTask=null;
+ function flushSharedConfirmations(){if(backupBusy||closing)return Promise.resolve();if(sharedConfirmationTask)return sharedConfirmationTask;activeRequests++;sharedConfirmationTask=(async()=>{for(const job of registry.prepare('SELECT * FROM shared_booking_confirmations WHERE delivered_at IS NULL').all()){
+  const exists=registry.prepare('SELECT 1 FROM shared_event_bookings WHERE event_id=? AND source=? AND user_id=?').get(job.event_id,job.source,job.user_id),event=registry.prepare('SELECT * FROM shared_events WHERE id=? AND cancelled=0').get(job.event_id);if(!exists||!event||new Date(event.date+'T'+event.start)<=Date.now()||!eventAccount(job.source,job.user_id)?.active){registry.prepare('DELETE FROM shared_booking_confirmations WHERE id=?').run(job.id);continue;}
+  try{const w=await worker(job.source),actor=workers.get(job.actor_source)?.db.prepare('SELECT name FROM users WHERE id=?').get(job.actor_id)?.name||'En ansvarig',response=await fetch(w.address+'/api/_event/booking-confirmation',{method:'POST',headers:{'x-portal-secret':secret,'x-event-actor':secret,'content-type':'application/json'},signal:AbortSignal.timeout(8000),body:JSON.stringify({id:job.id,user_id:job.user_id,actor,shelter_name:JSON.parse(event.targets).map(id=>house(id)?.name||id).join(' och '),slot:{title:event.title,date:event.date,start:event.start,end:event.end}})});if(response.ok)registry.prepare('UPDATE shared_booking_confirmations SET delivered_at=? WHERE id=?').run(Date.now(),job.id)}catch{console.error('Bokningsbekräftelse för gemensam händelse väntar på nytt försök.')}
+ }registry.prepare('DELETE FROM shared_booking_confirmations WHERE delivered_at IS NOT NULL AND delivered_at<?').run(Date.now()-90*86400000)})().catch(()=>{console.error('Bokningsbekräftelser väntar på nytt försök.')}).finally(()=>{activeRequests--;sharedConfirmationTask=null});return sharedConfirmationTask}
  function eventOptions(p){const homes=houses().filter(h=>p.global||['admin','superadmin'].includes(access(p,h.id))),people=[];for(const h of homes)for(const u of workers.get(h.id).db.prepare('SELECT id FROM users WHERE active=1 ORDER BY name').all()){const account=eventAccount(h.id,u.id);if(account?.status==='active')people.push({source:h.id,user_id:u.id,name:account.name,home_name:h.name});}return {homes,people};}
  const transfers=createVolunteerTransfers(registry,{shelter:house,dbPath:id=>path.join(folder(id),'katthem.sqlite')});
  const lifecycle=createPortalEngagement(registry,{workers,houses});
@@ -116,7 +122,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   if(profile&&sameOrganization(p.source,target)){const current=w.db.prepare('SELECT * FROM member_profiles WHERE user_id=?').get(shadow.local_id),fields=[...sharedProfileFields,'adult_confirmed_at','adult_confirmed_by'].filter(k=>!['name','email'].includes(k)&&current[k]!==profile[k]);if(fields.length)w.db.prepare('UPDATE member_profiles SET '+fields.map(k=>k+'=?').join(',')+',revision=revision+1,updated_at=? WHERE id=?').run(...fields.map(k=>profile[k]),Date.now(),current.id);}
   return shadow.local_id;
  }
- const sharedProfileFields=['name','email','phone','messenger_url','birth_date','hide_birthday','animal_care_trained','volunteer_bag','board_role','board_title','responsibilities','contact_focus'];
+ const sharedProfileFields=['name','email','phone','messenger_url','birth_date','hide_birthday','email_reminders','animal_care_trained','volunteer_bag','board_role','board_title','responsibilities','contact_focus'];
  async function sharedProfile(home,id){
   const local=await worker(home),candidateLink=registry.prepare('SELECT * FROM shadows WHERE target=? AND local_id=?').get(home,id),link=candidateLink&&sameOrganization(candidateLink.source,home)?candidateLink:null,source=link?.source||home,userId=link?.user_id||id,accountW=await worker(source),user=accountW.db.prepare('SELECT * FROM users WHERE id=?').get(userId);
   if(!user||!user.active||registry.prepare('SELECT 1 FROM retired_accounts WHERE home=? AND user_id=?').get(source,userId))fail('Volontären är inte tillgänglig.',404);
@@ -128,7 +134,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   if(!profile)fail('Volontären är inte tillgänglig.',404);
   return {source,userId,w,user,profile,accountW,identityEditable:w===accountW,linked:Boolean(link||registry.prepare('SELECT 1 FROM grants WHERE source=? AND user_id=?').get(source,userId)),localUser:local.db.prepare('SELECT * FROM users WHERE id=?').get(id)};
  }
- function profileValues(profile){return Object.fromEntries([...sharedProfileFields,'revision'].map(k=>[k,['animal_care_trained','volunteer_bag','hide_birthday'].includes(k)?Boolean(profile[k]):profile[k]]))}
+ function profileValues(profile){return Object.fromEntries([...sharedProfileFields,'revision'].map(k=>[k,['animal_care_trained','volunteer_bag','hide_birthday','email_reminders'].includes(k)?Boolean(profile[k]):profile[k]]))}
  function linkedShelters(home,id){
   const shadow=registry.prepare('SELECT source,user_id FROM shadows WHERE target=? AND local_id=?').get(home,id);
   const source=shadow?.source||home,userId=shadow?.user_id||id;
@@ -149,7 +155,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    for(const home of data.portal.shelters){if(!['admin','superadmin'].includes(access(p,home.id)))continue;const w=await worker(home.id),session=await localSession(p,home.id),response=await fetch(w.address+'/api/volunteer-status',{headers:{'x-portal-secret':secret,cookie:'session='+session}});if(!response.ok)continue;const result=await response.json(),eligible=new Set(volunteerAccounts(home.id).map(u=>u.id)),totals=summarizeVolunteerStatus(result.users.filter(u=>eligible.has(u.id)));home.volunteer_status=totals;}
   }
 
-  if(p&&Array.isArray(data.slots)){const shared=sharedEvents.list(p,target),range=data.schedule_range;data.shared_events=shared;data.slots=[...data.slots,...shared.filter(e=>!range||e.mine||e.date>=range.start&&e.date<=range.end)];if(data.upcoming_events)data.upcoming_events=[...data.upcoming_events,...shared];if(data.user)data.event_options=eventOptions(p);}
+  if(p&&Array.isArray(data.slots)&&(data.user||data.schedule_range)){const shared=sharedEvents.list(p,target),range=data.schedule_range;data.shared_events=shared;data.slots=[...data.slots,...shared.filter(e=>!range||e.mine||e.date>=range.start&&e.date<=range.end)];if(data.upcoming_events)data.upcoming_events=[...data.upcoming_events,...shared];if(data.user)data.event_options=eventOptions(p);}
   const local=await worker(target),emails=new Map();
   for(const link of registry.prepare('SELECT * FROM shadows WHERE target=?').all(target)){
    const alias=local.db.prepare('SELECT email FROM users WHERE id=?').get(link.local_id)?.email;
@@ -160,7 +166,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   function visit(value){if(!value||typeof value!=='object')return;for(const [key,item] of Object.entries(value)){if(key==='email'&&emails.has(item))value[key]=emails.get(item);else if(item&&typeof item==='object')visit(item)}}
   visit(data);
   if(data.history_retention&&p?.global)data.history_retention.shared=sharedRetention.status();
-  if(data.my_profile&&p){const own=await sharedProfile(p.source,p.user_id);data.my_profile={...data.my_profile,...Object.fromEntries(['phone','messenger_url','birth_date','hide_birthday','revision'].map(k=>[k,k==='hide_birthday'?Boolean(own.profile[k]):own.profile[k]])),name:own.user.name,email:own.user.email};if(data.portal)data.portal.profile_identity_editable=own.identityEditable;}
+  if(data.my_profile&&p){const own=await sharedProfile(p.source,p.user_id);data.my_profile={...data.my_profile,...Object.fromEntries(['phone','messenger_url','birth_date','hide_birthday','email_reminders','revision'].map(k=>[k,['hide_birthday','email_reminders'].includes(k)?Boolean(own.profile[k]):own.profile[k]])),name:own.user.name,email:own.user.email};if(data.portal)data.portal.profile_identity_editable=own.identityEditable;}
   if(data.members)for(const m of data.members){if(!m.user_id)continue;m.linked_shelters=linkedShelters(target,m.user_id);try{const shared=await sharedProfile(target,m.user_id);if(shared.linked)m.shared_profile=true;}catch{}}
   return data;
  }
@@ -244,9 +250,9 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const {home,key}=displayCredentials(req,url),config=deviceConfig(req,home,key);
     if(!config.allow_checkin)fail('Bekräftelse från skärmen är inte aktiverad.',403);
     const w=await worker(home);if(!w.db.prepare('SELECT enabled FROM presence_settings WHERE id=1').get()?.enabled)fail('Närvarobekräftelsen är avstängd.',403);
-    let rate=rates.get('display:'+home);if(!rate||rate.until<Date.now()){rate={count:0,until:Date.now()+60000};rates.set('display:'+home,rate)}if(++rate.count>120)fail('Många bekräftelser just nu. Försök igen om en minut.',429);const fields=json(await bytes(req));if(!fields||Object.keys(fields).some(k=>k!=='choice')||typeof fields.choice!=='string'||! /^[a-f0-9]{64}$/.test(fields.choice))fail('Välj ditt namn och pass i dagens lista.');
-    if(!deviceConfig(req,home,key).allow_checkin)fail('Bekräftelse från skärmen är inte aktiverad.',403);const chosen=displayChoices(w.db,home,key).find(row=>row.choice===fields.choice);if(!chosen)fail('Listan har ändrats. Öppna dagens lista igen.',409);
-    const result=await fetch(w.address+'/api/_screen/booked',{method:'POST',headers:{'x-portal-secret':secret,'content-type':'application/json'},body:JSON.stringify({booking_id:chosen.booking_id})}),response=await result.json();return send(response,result.status);
+    let rate=rates.get('display:'+home);if(!rate||rate.until<Date.now()){rate={count:0,until:Date.now()+60000};rates.set('display:'+home,rate)}if(++rate.count>120)fail('Många bekräftelser just nu. Försök igen om en minut.',429);const fields=json(await bytes(req));const choices=fields?.choices??(fields?.choice?[fields.choice]:[]);if(!fields||Object.keys(fields).some(k=>!['choice','choices'].includes(k))||fields.choice!==undefined&&fields.choices!==undefined||!Array.isArray(choices)||!choices.length||choices.length>50||new Set(choices).size!==choices.length||choices.some(c=>typeof c!=='string'||! /^[a-f0-9]{64}$/.test(c)))fail('Välj ett eller flera namn från dagens pass.');
+    if(!deviceConfig(req,home,key).allow_checkin)fail('Bekräftelse från skärmen är inte aktiverad.',403);const options=displayChoices(w.db,home,key),chosen=choices.map(c=>options.find(row=>row.choice===c));if(chosen.some(c=>!c)||new Set(chosen.map(c=>c?.pass_key)).size!==1)fail('Listan har ändrats. Välj personer från samma pass igen.',409);
+    const result=await fetch(w.address+'/api/_screen/booked',{method:'POST',headers:{'x-portal-secret':secret,'content-type':'application/json'},body:JSON.stringify({booking_ids:chosen.map(c=>c.booking_id)})}),response=await result.json();return send(response,result.status);
    }
    if(url.pathname==='/api/display'){
     if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const {home,key}=displayCredentials(req,url),config=displays.authorizeRead(home,key,deviceToken(req,home));if(!house(home))fail('Visningslänken är ogiltig eller återkallad.',404);
@@ -323,7 +329,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
      if(!person||typeof person.source!=='string'||!Number.isInteger(person.user_id))fail('Välj en giltig deltagare.');if(other&&!event.can_manage)fail('Du får bara boka dig själv.',403);if(!eventAccount(person.source,person.user_id))fail('Volontären finns inte.',404);
      const w=await worker(person.source),local=await fetch(w.address+'/api/_event/eligibility',{method:'POST',headers:{'x-portal-secret':secret,'content-type':'application/json','x-event-actor':secret},body:JSON.stringify({user_id:person.user_id,admin:other&&event.can_manage})});
      const eligibility=await local.json();if(!local.ok)return send(eligibility,local.status);
-     sharedEvents.book(p,id,{...fields,person,intro_budget:eligibility.intro_budget,intro_started_at:eligibility.intro_started_at});return send({ok:true});
+     sharedEvents.book(p,id,{...fields,person,intro_budget:eligibility.intro_budget,intro_started_at:eligibility.intro_started_at});void flushSharedConfirmations();return send({ok:true});
     }
     if(action==='bookings'&&req.method==='DELETE'){sharedEvents.cancelBooking(p,id,fields.person||p);return send({ok:true});}
     fail('Metoden stöds inte.',405);
@@ -434,7 +440,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const id=self?p.user_id:Number(url.pathname.split('/').pop()),shared=await sharedProfile(self?p.source:target,id);
     if(!self&&(!shared.localUser?.active||(await worker(target)).db.prepare("SELECT 1 FROM engagements WHERE user_id=? AND status='purged'").get(id)))fail('Volontären är inte tillgänglig.',404);
     if(req.method==='GET'&&!self)return send({profile:{...profileValues(shared.profile),name:shared.user.name,email:shared.user.email},identity_editable:shared.identityEditable&&(access(p,target)==='superadmin'||!['admin','superadmin'].includes(shared.user.role)&&!['admin','superadmin'].includes(shared.localUser?.role))});
-    if(req.method!=='PATCH')fail('Metoden stöds inte.',405);const fields=json(payload),allowed=self?['name','email','phone','messenger_url','birth_date','hide_birthday']:sharedProfileFields;
+    if(req.method!=='PATCH')fail('Metoden stöds inte.',405);const fields=json(payload),allowed=self?['name','email','phone','messenger_url','birth_date','hide_birthday','email_reminders']:sharedProfileFields;
     if(!fields||Object.keys(fields).some(k=>k!=='revision'&&!allowed.includes(k))||!Number.isInteger(fields.revision))fail('Kontrollera profiluppgifterna och öppna profilen igen.');
     if(!self&&access(p,target)!=='superadmin'&&(['admin','superadmin'].includes(shared.user.role)||['admin','superadmin'].includes(shared.localUser?.role))&&['name','email'].some(k=>fields[k]!==undefined&&fields[k]!==shared.user[k]))fail('Endast superadmin får ändra administratörers namn och inloggningsadress.',403);
     if(self&&!['admin','superadmin'].includes(shared.user.role)&&shared.profile.birth_date&&fields.birth_date!==undefined&&fields.birth_date!==shared.profile.birth_date)fail('Födelsedatum är redan registrerat. Kontakta admin om det behöver rättas.',403);
@@ -584,9 +590,9 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
   }catch(e){if(res.headersSent){res.destroy();return}if(!e.status)console.error('Portal operation failed:',e.message);send({error:e.status?e.message:'Katthemmet kunde inte nås. Försök igen.',...(e.code?{code:e.code}:{})},e.status||503)}finally{if(tracked)activeRequests--}
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,host,resolve)});
- const startupBackup=setTimeout(()=>{try{sharedRetention.run()}catch{console.error('Gallring av gammal eventhistorik misslyckades; nytt försök görs automatiskt.')}void maybeBackup()},1000);startupBackup.unref();
- const lifecycleTimer=setInterval(()=>{if(!backupBusy){try{sharedRetention.run();lifecycle.purge();audit.prune()}catch{console.error('Underhåll kunde inte slutföras; nytt försök görs automatiskt.')}void maybeBackup()}},60000);lifecycleTimer.unref();
- const close=async()=>{clearTimeout(startupBackup);clearInterval(lifecycleTimer);closing=true;if(backupTask)await backupTask.catch(()=>{});await new Promise(r=>server.close(r));await Promise.all([...workers.values()].map(w=>new Promise(r=>{if(w.child.exitCode!==null)return r();w.child.once('exit',r);w.child.kill()})));registry.close()};
+ const startupBackup=setTimeout(()=>{try{sharedRetention.run()}catch{console.error('Gallring av gammal eventhistorik misslyckades; nytt försök görs automatiskt.')}void flushSharedConfirmations();void maybeBackup()},1000);startupBackup.unref();
+ const lifecycleTimer=setInterval(()=>{if(!backupBusy){try{sharedRetention.run();lifecycle.purge();audit.prune()}catch{console.error('Underhåll kunde inte slutföras; nytt försök görs automatiskt.')}void flushSharedConfirmations();void maybeBackup()}},60000);lifecycleTimer.unref();
+ const close=async()=>{clearTimeout(startupBackup);clearInterval(lifecycleTimer);closing=true;if(backupTask)await backupTask.catch(()=>{});await new Promise(r=>server.close(r));if(sharedConfirmationTask)await sharedConfirmationTask;await Promise.all([...workers.values()].map(w=>new Promise(r=>{if(w.child.exitCode!==null)return r();w.child.once('exit',r);w.child.kill()})));registry.close()};
  return {server,close,maintenance:()=>{sharedRetention.run();lifecycle.purge()}};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
