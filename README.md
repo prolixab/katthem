@@ -964,3 +964,5 @@ Praktisk information följer arbetsgången: Inför och under passet, Kom igång 
 Manualen är indelad efter arbetsuppgift med ämnesknappar och sökning över både rubriker och instruktioner. Sökningen visar endast grupper med träffar. Befintlig rollfiltrering gäller även i den grupperade manualen; administrativa instruktioner visas enligt användarens behörighet. Registrerings- och CSV-guiden finns under Administrera volontärer.
 
 Överlappande manualavsnitt om introduktion, profil/födelsedag, schemanavigering och sökhjälp har slagits samman. Den tidigare blandningen av bokningsmejl, Messenger, påminnelseval och incheckning har delats i ämnen där de hör hemma. Ingen bokningsregel eller behörighet ändras av omstruktureringen.
+
+Messenger-fälten i Min profil, Redigera profil och Gemensamma profiluppgifter visar samma prefix (https://m.me/). Ett Messenger-användarnamn räcker; en fullständig giltig länk fungerar också. Nyregistreringen accepterar samma inmatning. Befintliga länkar bevaras och tomt fält tar bort uppgiften.
