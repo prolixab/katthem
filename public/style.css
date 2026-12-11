@@ -271,3 +271,6 @@ form [hidden]{display:none}
 
 .registration-brand{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .registration-brand img{width:48px;height:48px;object-fit:contain}
+
+/* Task-based manual navigation */
+.manual-topics{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.manual-topics button{white-space:normal;text-align:left;max-width:100%}.manual-topic{margin-top:28px;scroll-margin-top:90px}.manual-topic h3{margin-bottom:6px}.manual-topic:focus-visible{outline:2px solid var(--green);outline-offset:6px}.manual-topic[hidden]{display:none}

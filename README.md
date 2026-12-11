@@ -956,3 +956,11 @@ Messenger-prefixet visas även i registreringsformuläret för nya volontärer. 
 
 ### Gemensam grafisk profil
 Kattakademins utbildningsvy, statistik, administrativa paneler, formulär och dialoger använder portalens färger och kantstilar. Visningsschemat använder samma ton för kort och dialoger. Bemanningsvarningar och andra statusfärger behåller sin betydelse. Volontäranmälan använder registreringslänkens grafiska profil och logotyp. En länk till ett enda katthem använder det hemmets profil.
+
+## Manual och praktisk information
+
+Praktisk information följer arbetsgången: Inför och under passet, Kom igång som volontär, Kontakt och hjälp, Träffar och gemenskap, Manual samt Om vår förening. Aktuell träfftid hämtas alltid från schemat. Rutiner som ska läsbekräftas, introduktionschecklistan och städuppgifterna på passen är separata delar.
+
+Manualen är indelad efter arbetsuppgift med ämnesknappar och sökning över både rubriker och instruktioner. Sökningen visar endast grupper med träffar. Befintlig rollfiltrering gäller även i den grupperade manualen; administrativa instruktioner visas enligt användarens behörighet. Registrerings- och CSV-guiden finns under Administrera volontärer.
+
+Överlappande manualavsnitt om introduktion, profil/födelsedag, schemanavigering och sökhjälp har slagits samman. Den tidigare blandningen av bokningsmejl, Messenger, påminnelseval och incheckning har delats i ämnen där de hör hemma. Ingen bokningsregel eller behörighet ändras av omstruktureringen.
