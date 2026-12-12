@@ -589,6 +589,14 @@ Volontärslistan använder tre kolumner på stora skärmar, två på mindre och 
 
 Styrelsemedlemmar märks **Styrelse** i korten. När superadmin sparar en styrelsemedlem med volontärbehörighet får kontot automatiskt adminbehörighet; superadminbehörighet bevaras. Befintlig regel att endast superadmin får ändra administratörsbehörigheter gäller även denna befordran. Borttagen styrelseroll tar inte automatiskt bort en separat adminbehörighet.
 
+### Uppföljning av nyregistreringar
+
+När admin eller superadmin godkänner en volontäranmälan via registreringslänken skapas kontot. Portalen skickar högst ett mejl per dygn i fem dygn från godkännandet, inklusive välkomstmejlet. Varje mejl har en engångslänk för att välja lösenord. Utskicken upphör när lösenordet har valts. Från dag fem visas en notis med namnen på de personer som fortfarande saknar eget lösenord på startsidan för styrelsen, admin och superadmin i det berörda katthemmet.
+
+### Färgmarkering för volontärer
+
+Volontärlistan och profilvyn visar orange för nya aktiva volontärer tills tre praktiska introduktionspass är genomförda och introduktionen är godkänd för självständig bokning. Efter godkännandet är markeringen neutral fram till grönstatus. Den befintliga grönmarkeringen gäller som tidigare vid klar checklista och minst tio kvalificerande arbetspass eller manuell grönmarkering. Admin och superadmin behåller sin befintliga grönstatus.
+
 ## Kontaktansvar för styrelsen
 
 Admin och superadmin anger Kontaktansvar under Volontärer → Visa profil → Redigera profil: **Huskvarna**, **Värnamo** eller **Båda katthemmen**. Fältet börjar tomt; det härleds inte från arbetsplats eller inloggningsbehörighet. Kontaktansvar ändrar inte roll, aktivering eller katthemsåtkomst. Befintliga profiler behåller sina uppgifter.

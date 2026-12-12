@@ -29,3 +29,22 @@ test('Bokningsmejl via API: bara åt annan, atomiskt för serie och gemensam hä
  }finally{db?.close();await portal?.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
 });
 test('Profilens Messenger-prefix och skärmens flerval är tydliga och utan förvalda namn',()=>{const app=readFileSync(new URL('./public/app.js',import.meta.url),'utf8'),code=app.slice(app.indexOf('function messengerProfileField('),app.indexOf('function messengerContact('))+app.slice(app.indexOf('function ownProfilePanel()'),app.indexOf('function editBoardPhone(')),html=runInNewContext(code+';ownProfilePanel()',{state:{my_profile:{name:'Anna',email:'anna@example.se',phone:'',messenger_url:'https://m.me/anna.test',birth_date:'',email_reminders:false}},esc:s=>String(s??''),dateStr:()=> '2030-01-01'});assert.match(html,/value="anna.test"/);assert.match(html,/>https:\/\/m.me\//);assert.doesNotMatch(html,/name="email_reminders" checked/);const display=readFileSync(new URL('./public/display.js',import.meta.url),'utf8'),form=display.slice(display.indexOf('function checkinFormMarkup('),display.indexOf('function checkinMessage(')),markup=runInNewContext(form+';checkinFormMarkup([{choice:"a",label:"Anna"},{choice:"b",label:"Bo"}],{title:"Morgon",start:"08:00",end:"12:00"})',{esc:s=>String(s)});assert.equal((markup.match(/type="checkbox"/g)||[]).length,2);assert.doesNotMatch(markup,/<select|checked/);assert.match(markup,/Bekräfta valda personer/)});
+
+test('Volontärmarkering: orange genom tredje passet och fram till godkännande',()=>{
+ const app=readFileSync(new URL('./public/app.js',import.meta.url),'utf8');
+ const marking=runInNewContext(app.slice(app.indexOf('function volunteerMarking('),app.indexOf('function memberStatus('))+'\nvolunteerMarking');
+ const volunteer=(passes,ready,overrides={})=>({
+  active:true,
+  engagement:{status:'active',needs_intro:true,practical_passes:passes,intro_ready:ready},
+  ...overrides
+ });
+ assert.equal(marking(volunteer(0,false)).tone,'orange');
+ assert.equal(marking(volunteer(2,true)).tone,'orange');
+ assert.equal(marking(volunteer(3,false)).tone,'orange');
+ assert.equal(marking(volunteer(3,true)).tone,'');
+ assert.equal(marking(volunteer(9,true)).tone,'');
+ assert.equal(marking(volunteer(10,true,{green:true})).tone,'green');
+ assert.equal(marking(volunteer(3,true,{green:true})).tone,'green');
+ assert.equal(marking(volunteer(0,false,{active:false})).tone,'');
+ assert.equal(marking({active:true,engagement:{status:'active',needs_intro:false}}).tone,'');
+});

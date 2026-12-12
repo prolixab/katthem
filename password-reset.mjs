@@ -1,5 +1,6 @@
 import {setPasswordChange,isLocalAccount} from './password-policy.mjs';
 import {randomBytes,createHash} from 'node:crypto';
+const day=86400000,registrationWindow=5*day;
 const digest=token=>createHash('sha256').update(token).digest('hex');
 // Swedish midnight at the start of 2027 (CET). Evaluate when sending, including retries.
 const onboardingRolloutEnds=Date.parse('2027-01-01T00:00:00+01:00');
@@ -12,6 +13,9 @@ export function welcomeIntroduction(time=Date.now()){
 export function createPasswordReset(db,mailProvider,hashPassword,{now=()=>Date.now(),verifyPassword,shelterId}={}){
  db.exec('CREATE TABLE IF NOT EXISTS password_resets(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),created_at INTEGER NOT NULL,expires INTEGER NOT NULL)');
  db.exec("CREATE TABLE IF NOT EXISTS welcome_emails(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,created_at INTEGER NOT NULL,sent_at INTEGER,activated_at INTEGER,attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0)");
+ const welcomeColumns=db.prepare('PRAGMA table_info(welcome_emails)').all();
+ if(!welcomeColumns.some(c=>c.name==='registration_followup'))db.exec('ALTER TABLE welcome_emails ADD COLUMN registration_followup INTEGER NOT NULL DEFAULT 0');
+ if(!welcomeColumns.some(c=>c.name==='manual_requested'))db.exec('ALTER TABLE welcome_emails ADD COLUMN manual_requested INTEGER NOT NULL DEFAULT 0');
  const hasPasswordPolicy=db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='must_change_password');
  let welcomeRunning=null;
  const message='Om adressen hör till ett aktivt konto och e-post är aktiverad skickas en återställningslänk. Kontrollera även skräpposten. Annars behöver du hjälp av administratören.';
@@ -41,17 +45,61 @@ export function createPasswordReset(db,mailProvider,hashPassword,{now=()=>Date.n
    db.exec('COMMIT');return {ok:true};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function enqueueWelcome(userId){const user=db.prepare('SELECT id,email FROM users WHERE id=?').get(userId);if(!user||isLocalAccount(user.email)||user.email.endsWith('@access.invalid'))return;db.prepare('INSERT OR IGNORE INTO welcome_emails(user_id,created_at) VALUES(?,?)').run(userId,now())}
- function welcomeStatus(userId){const row=db.prepare('SELECT * FROM welcome_emails WHERE user_id=?').get(userId);if(!row)return null;const changed=hasPasswordPolicy&&!db.prepare('SELECT must_change_password FROM users WHERE id=?').get(userId)?.must_change_password;return {state:row.activated_at||changed?'completed':row.sent_at?'sent':row.attempts>=6?'failed':'pending',sent_at:row.sent_at,email_enabled:mailProvider.status().configured}}
- function retryWelcome(userId){const status=welcomeStatus(userId);if(!status||status.state==='completed')throw Object.assign(Error('Välkomstmejl kan bara skickas för nya konton som inte valt sitt lösenord.'),{status:400});const row=db.prepare('SELECT sent_at,next_attempt,attempts FROM welcome_emails WHERE user_id=?').get(userId);if(row.sent_at&&now()-row.sent_at<60000||row.attempts&&row.next_attempt-300000>now()-60000)throw Object.assign(Error('Vänta en minut innan du skickar en ny inbjudan.'),{status:429});db.prepare('UPDATE welcome_emails SET sent_at=NULL,attempts=0,next_attempt=0 WHERE user_id=?').run(userId)}
+ function enqueueWelcome(userId,{registration=false}={}){const user=db.prepare('SELECT id,email FROM users WHERE id=?').get(userId);if(!user||isLocalAccount(user.email)||user.email.endsWith('@access.invalid'))return;db.prepare('INSERT OR IGNORE INTO welcome_emails(user_id,created_at,registration_followup) VALUES(?,?,?)').run(userId,now(),Number(registration))}
+ function welcomeStatus(userId){const row=db.prepare('SELECT * FROM welcome_emails WHERE user_id=?').get(userId);if(!row)return null;const changed=hasPasswordPolicy&&!db.prepare('SELECT must_change_password FROM users WHERE id=?').get(userId)?.must_change_password;return {state:row.activated_at||changed?'completed':row.sent_at?'sent':row.attempts>=6||row.registration_followup&&!row.manual_requested&&now()-row.created_at>=registrationWindow?'failed':'pending',sent_at:row.sent_at,email_enabled:mailProvider.status().configured}}
+ function retryWelcome(userId){const status=welcomeStatus(userId);if(!status||status.state==='completed')throw Object.assign(Error('Välkomstmejl kan bara skickas för nya konton som inte valt sitt lösenord.'),{status:400});const row=db.prepare('SELECT sent_at,next_attempt,attempts FROM welcome_emails WHERE user_id=?').get(userId);if(row.sent_at&&now()-row.sent_at<60000||row.attempts&&row.next_attempt-300000>now()-60000)throw Object.assign(Error('Vänta en minut innan du skickar en ny inbjudan.'),{status:429});db.prepare('UPDATE welcome_emails SET sent_at=NULL,attempts=0,next_attempt=0,manual_requested=1 WHERE user_id=?').run(userId)}
+ function incompleteRegistrations(){
+  return db.prepare(`SELECT u.id,u.name FROM welcome_emails w JOIN users u ON u.id=w.user_id
+   WHERE w.registration_followup=1 AND w.created_at<=? AND w.activated_at IS NULL AND u.active=1
+   ${hasPasswordPolicy?'AND u.must_change_password=1':''} ORDER BY u.name,u.id`).all(now()-registrationWindow);
+ }
  function runWelcome(){if(welcomeRunning)return welcomeRunning;welcomeRunning=(async()=>{
   if(!mailProvider.status().configured)return;
-  const rows=db.prepare('SELECT w.user_id,u.name,u.email FROM welcome_emails w JOIN users u ON u.id=w.user_id WHERE w.sent_at IS NULL AND w.activated_at IS NULL AND w.attempts<6 AND w.next_attempt<=? AND u.active=1'+(hasPasswordPolicy?' AND u.must_change_password=1':'')+' ORDER BY w.created_at,w.user_id LIMIT 10').all(now());
-  for(const u of rows){const token=randomBytes(32).toString('hex'),tokenHash=digest(token),time=now();let link;try{const url=new URL(mailProvider.appUrl());if(shelterId)url.searchParams.set('shelter',shelterId);url.hash='reset='+token;link=url.href}catch{continue}
-   db.prepare('INSERT INTO password_resets VALUES(?,?,?,?)').run(tokenHash,u.user_id,time,time+86400000);
-   db.prepare('UPDATE welcome_emails SET attempts=attempts+1,next_attempt=? WHERE user_id=?').run(time+300000,u.user_id);
-   try{await mailProvider.send({to:u.email,subject:'Välkommen till Tassportalen – välj ditt lösenord',text:`Hej ${u.name}!\n\nEtt konto har skapats åt dig i Tassportalen. Här kan du boka pass och hitta information från din verksamhet.\n\nVälj ditt eget lösenord genom att öppna länken inom 24 timmar:\n${link}\n\nLänken kan användas en gång. Logga sedan in med din e-postadress och ditt valda lösenord.\n\n${welcomeIntroduction(time)}\n\nOm länken har gått ut kan du välja Glömt lösenord på inloggningssidan eller be en administratör skicka en ny inbjudan.\n\nOm du inte väntade dig ett konto, kontakta verksamhetens administratör. Dela inte länken med någon annan.\n\nHitta tillbaka till Tassportalen\nPortalens adress: ${new URL(mailProvider.appUrl()).origin}\nSpara gärna adressen som ett bokmärke i din webbläsare.`,key:'tassportalen-welcome/'+tokenHash});db.prepare('UPDATE welcome_emails SET sent_at=? WHERE user_id=?').run(now(),u.user_id)}catch{db.prepare('DELETE FROM password_resets WHERE token_hash=?').run(tokenHash)}
+  const time=now();
+  const eligible=`SELECT w.*,u.name,u.email FROM welcome_emails w JOIN users u ON u.id=w.user_id
+   WHERE w.activated_at IS NULL AND u.active=1 ${hasPasswordPolicy?'AND u.must_change_password=1':''}
+   AND w.attempts<6 AND w.next_attempt<=? AND (
+    ((w.registration_followup=0 OR w.manual_requested=1) AND w.sent_at IS NULL)
+    OR (w.registration_followup=1 AND w.created_at>? AND (w.sent_at IS NULL OR w.sent_at<=?))
+   )`;
+  const rows=db.prepare(eligible+' ORDER BY w.created_at,w.user_id LIMIT 10').all(time,time-registrationWindow,time-day);
+  const due=db.prepare(eligible+' AND w.user_id=?');
+  for(const candidate of rows){
+   // The previous delivery may have taken time. Recheck activation before each send.
+   const time=now();
+   const user=due.get(time,time-registrationWindow,time-day,candidate.user_id);
+   if(!user)continue;
+   const reminder=Boolean(user.sent_at&&user.registration_followup);
+   const token=randomBytes(32).toString('hex'),tokenHash=digest(token);
+   let link;
+   try{const url=new URL(mailProvider.appUrl());if(shelterId)url.searchParams.set('shelter',shelterId);url.hash='reset='+token;link=url.href}catch{continue}
+   db.prepare('DELETE FROM password_resets WHERE user_id=? AND expires<=?').run(user.user_id,time);
+   db.prepare('INSERT INTO password_resets VALUES(?,?,?,?)').run(tokenHash,user.user_id,time,time+day);
+   db.prepare('UPDATE welcome_emails SET attempts=attempts+1,next_attempt=? WHERE user_id=?').run(time+300000,user.user_id);
+   const subject=reminder?'Påminnelse från Tassportalen – slutför registreringen':'Välkommen till Tassportalen – välj ditt lösenord';
+   const intro=reminder?'Din volontäranmälan är godkänd. Ett steg återstår för att kunna logga in.':'Ett konto har skapats åt dig i Tassportalen. Här kan du boka pass och hitta information från din verksamhet.';
+   try{
+    await mailProvider.send({to:user.email,subject,text:`Hej ${user.name}!
+
+${intro}
+
+Välj ditt eget lösenord genom att öppna länken inom 24 timmar:
+${link}
+
+Länken kan användas en gång. Logga sedan in med din e-postadress och ditt valda lösenord.
+
+${welcomeIntroduction(time)}
+
+Om länken har gått ut kan du välja Glömt lösenord på inloggningssidan eller be en administratör skicka en ny inbjudan.
+
+Om du inte väntade dig ett konto, kontakta verksamhetens administratör. Dela inte länken med någon annan.
+
+Hitta tillbaka till Tassportalen
+Portalens adress: ${new URL(mailProvider.appUrl()).origin}
+Spara gärna adressen som ett bokmärke i din webbläsare.`,key:'tassportalen-welcome/'+tokenHash});
+    db.prepare('UPDATE welcome_emails SET sent_at=?,attempts=0,manual_requested=0 WHERE user_id=?').run(time,user.user_id);
+   }catch{db.prepare('DELETE FROM password_resets WHERE token_hash=?').run(tokenHash)}
   }
  })().finally(()=>{welcomeRunning=null});return welcomeRunning}
- return {request,reset,enqueueWelcome,welcomeStatus,retryWelcome,runWelcome,drainWelcome:()=>welcomeRunning||Promise.resolve()};
+ return {request,reset,enqueueWelcome,welcomeStatus,retryWelcome,runWelcome,incompleteRegistrations,drainWelcome:()=>welcomeRunning||Promise.resolve()};
 }

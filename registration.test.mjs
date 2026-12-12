@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {createMembers} from './members.mjs';
 import {createVolunteerRegistration} from './registration.mjs';
+import {createPasswordReset} from './password-reset.mjs';
 test('Självregistrering: väntar på godkännande innan konto och välkomstmejl skapas',()=>{
  const db=new DatabaseSync(':memory:');
  db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT,role TEXT DEFAULT 'volunteer',green_manual INTEGER DEFAULT 0,created_at INTEGER,must_change_password INTEGER DEFAULT 1)");
  const members=createMembers(db),queued=[];
  let configured=true;
- const registration=createVolunteerRegistration(db,{members,configured:()=>configured,passwordHash:()=> 'genererad hash',enqueueWelcome:id=>queued.push(id),shelterName:()=> 'Huskvarna'});
+ const registration=createVolunteerRegistration(db,{members,configured:()=>configured,passwordHash:()=> 'genererad hash',enqueueWelcome:(id,options)=>{assert.equal(options.registration,true);queued.push(id)},shelterName:()=> 'Huskvarna'});
  const p={name:'Åsa Exempel',email:'ASA@example.se',phone:'0701234567',messenger_url:'https://m.me/asa.exempel',birth_date:'1990-02-03'};
  try{
   assert.deepEqual(registration.submit(p),{ok:true});assert.equal(registration.pendingCount(),1);
@@ -57,10 +58,21 @@ test('Registreringslänk: adminstyrning, hemlig nyckel, rotation, avstängning o
  const crowded=await call('/api/bookings','POST',{slotId:slot.id},sa);assert.equal(crowded.status,409);assert.equal((await crowded.json()).code,'RECOMMENDED_LIMIT');
  assert.equal((await call(namesRoute,'PUT',{names:'',previous:'A, B, C, D, E'},sa)).status,200);
 
+ const followupDb=new DatabaseSync(path.join(dir,'katthem.sqlite'));
+ let unfinished;
+ try{
+  unfinished=Number(followupDb.prepare("INSERT INTO users(name,email,password,role,must_change_password) VALUES(?,?,?,'volunteer',1)").run('Ej aktiverad','unfinished@example.se','unused').lastInsertRowid);
+  followupDb.prepare('INSERT INTO welcome_emails(user_id,created_at,registration_followup) VALUES(?,?,1)').run(unfinished,Date.now()-6*86400000);
+ }finally{followupDb.close()}
  const pendingDb=new DatabaseSync(path.join(dir,'katthem.sqlite'));try{pendingDb.prepare('INSERT INTO volunteer_registration_requests VALUES(?,?,?,?,?,?,?)').run('11111111-1111-4111-8111-111111111111','pending@example.se','Väntande testperson','','','',Date.now());}finally{pendingDb.close()}
  const adminPending=await(await call('/api/state','GET',null,sa)).json();assert.equal(adminPending.registration_pending_count,1);assert.ok(!JSON.stringify(adminPending).includes('pending@example.se'));
  const range='/api/schedule?start='+slot.date+'&end='+slot.date;assert.equal((await(await call(range,'GET',null,sa)).json()).registration_pending_count,1);assert.equal((await(await call('/api/state','GET',null,vol)).json()).registration_pending_count,undefined);assert.equal((await(await call(range,'GET',null,vol)).json()).registration_pending_count,undefined);
  const other=(await(await call('/api/portal/manage/shelters','POST',{organization_id:'varnamo-huskvarna',name:'Annat testhem',address:'Testadress'},sa)).json()).id;const otherState=await(await fetch(base+'/api/state',{headers:{cookie:sa,'X-Katthem':other}})).json();assert.equal(otherState.registration_pending_count,0);
+ assert.deepEqual(adminPending.registration_followup,[{id:unfinished,name:'Ej aktiverad'}]);
+ assert.deepEqual((await(await call(range,'GET',null,sa)).json()).registration_followup,adminPending.registration_followup);
+ assert.equal((await(await call('/api/state','GET',null,vol)).json()).registration_followup,undefined);
+ assert.equal((await(await call(range,'GET',null,vol)).json()).registration_followup,undefined);
+ assert.deepEqual(otherState.registration_followup,[]);
  assert.equal((await call('/api/registration-requests/11111111-1111-4111-8111-111111111111','DELETE',null,sa)).status,200);assert.equal((await(await call('/api/state','GET',null,sa)).json()).registration_pending_count,0);
  const first=await(await call('/api/portal/registration','POST',{},sa)).json();assert.ok(first.png.startsWith('data:image/png;'));const shortLink=new URL(first.url),key=shortLink.hash.slice(1);assert.equal(shortLink.pathname,'/r');assert.equal(shortLink.search,'');assert.equal(key.length,43);
  assert.equal((await call('/api/registration?shelter=huskvarna')).status,403);assert.equal((await call('/api/registration','GET',null,null,key)).status,200);
@@ -94,4 +106,58 @@ test('Registrering med katthemsval: avgränsning, adminrättigheter och anmälan
  const pending=await(await call('registration-requests','GET',null,sa,null,other)).json();assert.equal(pending.requests.length,1);assert.equal(pending.requests[0].email,fields.email);assert.equal((await(await call('registration-requests','GET',null,sa,null,'huskvarna')).json()).requests.length,0);
  const fixed=await(await call('portal/registration','POST',{allowed_homes:[other]},sa)).json(),fixedKey=new URL(fixed.url).hash.slice(1),fixedInfo=await(await call('registration','GET',null,null,fixedKey)).json();assert.equal(fixedInfo.selected_shelter,other);assert.equal(fixedInfo.shelters.length,1);assert.equal((await call('registration?shelter=huskvarna','GET',null,null,fixedKey)).status,403);assert.equal((await call('registration','GET',null,null,key)).status,403);
  }finally{await portal?.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
+});
+
+test('Registreringsuppföljning: fem utskick, stopp efter lösenordsval och försenad notis',async()=>{
+ const db=new DatabaseSync(':memory:'),day=86400000,start=Date.UTC(2030,0,1),messages=[];
+ let time=start;
+ const provider={status:()=>({configured:true}),appUrl:()=> 'https://portal.example.se',send:async message=>messages.push(message)};
+ try{
+  db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,email TEXT,active INTEGER,password TEXT,must_change_password INTEGER);
+   CREATE TABLE sessions(user_id INTEGER);
+   INSERT INTO users VALUES (1,'Ada','ada@example.se',1,'old',1),(2,'Bea','bea@example.se',1,'old',1),(3,'Cia','cia@example.se',1,'old',1);`);
+  let service=createPasswordReset(db,provider,p=>p,{now:()=>time,shelterId:'testhem'});
+  service.enqueueWelcome(1,{registration:true});
+  service.enqueueWelcome(2,{registration:true});
+  service.enqueueWelcome(3);
+  await Promise.all([service.runWelcome(),service.runWelcome()]);
+  assert.equal(messages.length,3);
+  const token=message=>message.text.match(/#reset=([a-f0-9]+)/)[1];
+  service.reset(token(messages.find(m=>m.to==='bea@example.se')),'Eget lösenord Bea');
+  service=createPasswordReset(db,provider,p=>p,{now:()=>time,shelterId:'testhem'});
+  const ada=()=>messages.filter(m=>m.to==='ada@example.se');
+  for(let offset=1;offset<=4;offset++){
+   time=start+offset*day-1;
+   await service.runWelcome();
+   assert.equal(ada().length,offset);
+   time++;
+   await service.runWelcome();
+   assert.equal(ada().length,offset+1);
+   assert.match(ada().at(-1).subject,/Påminnelse/);
+   assert.match(ada().at(-1).text,/shelter=testhem/);
+   assert.equal(service.incompleteRegistrations().length,0);
+  }
+  assert.equal(messages.filter(m=>m.to==='bea@example.se').length,1);
+  assert.equal(messages.filter(m=>m.to==='cia@example.se').length,1);
+  time=start+5*day;
+  await service.runWelcome();
+  assert.equal(ada().length,5);
+  assert.deepEqual(service.incompleteRegistrations().map(({id,name})=>({id,name})),[{id:1,name:'Ada'}]);
+  service.retryWelcome(1);
+  await service.runWelcome();
+  service.reset(token(ada().at(-1)),'Eget lösenord Ada');
+  assert.equal(service.incompleteRegistrations().length,0);
+ }finally{db.close()}
+});
+
+test('Startsidenotis vid ej fullföljd registrering visar namnet som text',()=>{
+ const code=readFileSync(new URL('./public/schedule-view.js',import.meta.url),'utf8');
+ const fn=code.slice(code.indexOf('function registrationFollowupPanel('),code.indexOf('function volunteerCompletionReminder('));
+ const render=role=>vm.runInNewContext(fn+'\nregistrationFollowupPanel()',{
+  state:{user:{role},registration_followup:[{id:7,name:'<Anna>'}]},
+  esc:value=>value.replace('<','&lt;').replace('>','&gt;'),isAdmin:user=>user.role==='admin'
+ });
+ assert.match(render('volunteer'),/&lt;Anna&gt;/);
+ assert.doesNotMatch(render('volunteer'),/Öppna profil/);
+ assert.match(render('admin'),/data-volunteer-account="7"/);
 });

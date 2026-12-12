@@ -29,7 +29,7 @@ export function createVolunteerRegistration(db,{members,configured,passwordHash,
    if(!configured())fail('Aktivera e-postinställningarna innan anmälan godkänns.',409);
    const uid=Number(db.prepare("INSERT INTO users(name,email,password,role,green_manual,created_at) VALUES(?,?,?,'volunteer',0,?)").run(request.name,request.email,passwordHash(),Date.now()).lastInsertRowid);
    members.save(null,{...profile(request),user_id:uid},{transaction:false});
-   enqueueWelcome(uid);
+   enqueueWelcome(uid,{registration:true});
    db.prepare('DELETE FROM volunteer_registration_requests WHERE id=?').run(id);
    db.exec('COMMIT');
    return {ok:true};
