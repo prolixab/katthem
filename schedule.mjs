@@ -46,23 +46,31 @@ export function upgradeSundayShifts(db,now=new Date()){
 // Stored in each shelter database; disabling never deletes bookings or history.
 export const defaultMeetingRule={title:'Volontärsträff',start:'15:30',end:'16:30',note:'Gemensam volontärsträff efter öppet hus. Träffen pågår i en timme.',weekday:0,week:1};
 export function meetingDate(anchor,rule){const d=new Date(anchor.slice(0,7)+'-01T12:00:00Z');d.setUTCDate(1+(rule.weekday-d.getUTCDay()+7)%7+(rule.week-1)*7);return d.toISOString().slice(0,10)}
+export function socialOnDate(settings,date){return Boolean(settings.social&&(!settings.social_until||date<=settings.social_until)&&!(settings.social_excluded||[]).includes(date))}
 export function createAutomaticScheduleSettings(db){
  db.exec('CREATE TABLE IF NOT EXISTS automatic_schedule_settings(id INTEGER PRIMARY KEY CHECK(id=1),social INTEGER NOT NULL DEFAULT 1,meeting INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 0);INSERT OR IGNORE INTO automatic_schedule_settings(id) VALUES(1);CREATE TABLE IF NOT EXISTS suppressed_meetings(slot_id INTEGER PRIMARY KEY REFERENCES slots(id))');
  if(!db.prepare('PRAGMA table_info(automatic_schedule_settings)').all().some(c=>c.name==='meeting_rule'))db.exec('ALTER TABLE automatic_schedule_settings ADD COLUMN meeting_rule TEXT');
- const get=()=>{const r=db.prepare('SELECT * FROM automatic_schedule_settings WHERE id=1').get();return {social:Boolean(r.social),meeting:Boolean(r.meeting),revision:r.revision,meeting_rule:r.meeting_rule?JSON.parse(r.meeting_rule):{...defaultMeetingRule}}};
- function save(p,{now=new Date(),queue=()=>{}}={}){
+ for(const [name,type] of [['social_until','TEXT'],['social_excluded',"TEXT NOT NULL DEFAULT '[]'"]])if(!db.prepare('PRAGMA table_info(automatic_schedule_settings)').all().some(c=>c.name===name))db.exec('ALTER TABLE automatic_schedule_settings ADD COLUMN '+name+' '+type);
+ const get=()=>{const r=db.prepare('SELECT * FROM automatic_schedule_settings WHERE id=1').get();return {social:Boolean(r.social),social_until:r.social_until||'',social_excluded:JSON.parse(r.social_excluded||'[]'),meeting:Boolean(r.meeting),revision:r.revision,meeting_rule:r.meeting_rule?JSON.parse(r.meeting_rule):{...defaultMeetingRule}}};
+ function save(p,{now=new Date(),queue=()=>{},migrationKey=null}={}){
   const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})};
-  if(!p||Object.keys(p).some(k=>!['social','meeting','revision','meeting_rule'].includes(k))||typeof p.social!=='boolean'||typeof p.meeting!=='boolean'||!Number.isInteger(p.revision))fail('Välj vilka automatiska pass som ska användas.');
+  if(!p||Object.keys(p).some(k=>!['social','meeting','revision','meeting_rule','social_until','social_excluded'].includes(k))||typeof p.social!=='boolean'||typeof p.meeting!=='boolean'||!Number.isInteger(p.revision))fail('Välj vilka automatiska pass som ska användas.');
   let rule=p.meeting_rule;
   if(rule){const validTime=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);if(typeof rule!=='object'||Array.isArray(rule)||Object.keys(rule).some(k=>!['title','start','end','note','weekday','week'].includes(k))||typeof rule.title!=='string'||!rule.title.trim()||rule.title.length>100||typeof rule.note!=='string'||rule.note.length>1000||!validTime(rule.start)||!validTime(rule.end)||rule.end<=rule.start||!Number.isInteger(rule.weekday)||rule.weekday<0||rule.weekday>6||!Number.isInteger(rule.week)||rule.week<1||rule.week>4)fail('Ange namn, beskrivning, giltig tid och vilken veckodag i månaden träffen ska ske.');rule={...rule,title:rule.title.trim(),note:rule.note.trim()};}
+  db.exec('CREATE TABLE IF NOT EXISTS schedule_migrations(name TEXT PRIMARY KEY)');
   db.exec('BEGIN IMMEDIATE');try{
+   if(migrationKey&&db.prepare('SELECT 1 FROM schedule_migrations WHERE name=?').get(migrationKey)){db.exec('COMMIT');return get()}
    const old=get();if(old.revision!==p.revision)fail('Inställningen har ändrats. Öppna den igen.',409);
-   if(old.social!==p.social){
+   const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
+   const until=p.social_until===undefined?old.social_until:p.social_until,excluded=p.social_excluded===undefined?old.social_excluded:p.social_excluded;
+   if(typeof until!=='string'||until&&!validDate(until)||!Array.isArray(excluded)||excluded.length>100||excluded.some(d=>!validDate(d)))fail('Ange giltigt slutdatum och datumundantag.');
+   const next={social:p.social,social_until:until,social_excluded:[...new Set(excluded)].sort()};
+   if(old.social!==next.social||old.social_until!==next.social_until||JSON.stringify(old.social_excluded)!==JSON.stringify(next.social_excluded)){
     for(const s of db.prepare("SELECT s.* FROM slots s JOIN schedule_origins o ON o.slot_id=s.id AND o.date=s.date AND o.start=s.start WHERE s.kind='regular' AND s.date>=? AND s.start IN ('16:00','18:00')").all(dateKey(now))){
      if(new Date(s.date+'T'+s.start)<=now||new Date(s.date+'T12:00').getDay()!==0)continue;
-     const regular=s.start==='16:00'?'Eftermiddagspass':'Kvällspass',expected=p.social?regular:'Socialiseringsgruppen';
+     if(s.cancelled)continue;const regular=s.start==='16:00'?'Eftermiddagspass':'Kvällspass',social=socialOnDate(next,s.date),expected=social?regular:'Socialiseringsgruppen';
      if(s.title!==expected)continue;
-     db.prepare('UPDATE slots SET title=?,note=? WHERE id=?').run(p.social?'Socialiseringsgruppen':regular,p.social?'Ordinarie uppgifter och en stunds socialiseringsträning med katterna. Anmäl dig gärna till passet.':'Mat, städning och en stunds sällskap.',s.id);
+     db.prepare('UPDATE slots SET title=?,note=? WHERE id=?').run(social?'Socialiseringsgruppen':regular,social?'Ordinarie uppgifter och en stunds socialiseringsträning med katterna. Anmäl dig gärna till passet.':'Mat, städning och en stunds sällskap.',s.id);
      queue(s,db.prepare('SELECT * FROM slots WHERE id=?').get(s.id));
     }
    }
@@ -84,7 +92,7 @@ export function createAutomaticScheduleSettings(db){
     db.prepare('UPDATE automatic_schedule_settings SET meeting_rule=? WHERE id=1').run(JSON.stringify(rule));
    }
    if(!old.meeting&&p.meeting)db.exec('DELETE FROM suppressed_meetings');
-   db.prepare('UPDATE automatic_schedule_settings SET social=?,meeting=?,revision=revision+1 WHERE id=1').run(Number(p.social),Number(p.meeting));db.exec('COMMIT');return get();
+   db.prepare('UPDATE automatic_schedule_settings SET social=?,social_until=?,social_excluded=?,meeting=?,revision=revision+1 WHERE id=1').run(Number(p.social),next.social_until,JSON.stringify(next.social_excluded),Number(p.meeting));if(migrationKey)db.prepare('INSERT INTO schedule_migrations VALUES(?)').run(migrationKey);db.exec('COMMIT');return get();
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  return {get,save};
@@ -104,4 +112,31 @@ export function migrateMeetingTime(db,{now=new Date(),queue=()=>{}}={}){
   }
   db.prepare('INSERT INTO migrations VALUES(?)').run(key);db.exec('COMMIT');
  }catch(error){db.exec('ROLLBACK');throw error}
+}
+
+// Requested change is specific to the original Huskvarna shelter, never other homes.
+export function applyHuskvarnaSocialFinish(settings,{home,organization,now=new Date(),queue=()=>{}}={}){
+ if(home!=='huskvarna'||organization!=='varnamo-huskvarna')return false;
+ const old=settings.get();settings.save({...old,social:true,social_until:'2026-12-27',social_excluded:[...new Set([...old.social_excluded,'2026-12-20'])]},{now,queue,migrationKey:'huskvarna-social-finish-2026-12-v1'});return true;
+}
+
+export function createVolunteerIntroductionSchedule(db,{home,organization}={}){
+ const enabled=home==='huskvarna'&&organization==='varnamo-huskvarna';
+ const info=()=>enabled?{weekday:3,week:2,start:'18:30',end:'19:30',title:'Introduktion för nya volontärer'}:null;
+ function ensure(now=new Date()){
+  if(!enabled)return;
+  // Retain the origin even when an occurrence is moved, cancelled, archived or purged.
+  db.exec('CREATE TABLE IF NOT EXISTS volunteer_introduction_origins(date TEXT PRIMARY KEY,slot_id INTEGER REFERENCES slots(id) ON DELETE SET NULL)');
+  db.exec('BEGIN IMMEDIATE');try{
+   for(let month=0;month<12;month++){
+    const first=new Date(now.getFullYear(),now.getMonth()+month,1,12),anchor=dateKey(first),date=meetingDate(anchor,{week:2,weekday:3});
+    if(new Date(date+'T18:30')<=now||db.prepare('SELECT 1 FROM volunteer_introduction_origins WHERE date=?').get(date))continue;
+    const existing=db.prepare("SELECT id FROM slots WHERE date=? AND start='18:30' AND end='19:30' AND title='Introduktion för nya volontärer' AND kind='event' ORDER BY id LIMIT 1").get(date);
+    const id=existing?.id||Number(db.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind,event_required) VALUES(?,'18:30','19:30','Introduktion för nya volontärer',0,?,0,'event',1)").run(date,'Stående introduktionstillfälle för nya volontärer i Huskvarna. Andra onsdagen varje månad kl. 18.30–19.30. Deltagande stäms av med ansvarig på katthemmet.').lastInsertRowid);
+    db.prepare('INSERT INTO volunteer_introduction_origins VALUES(?,?)').run(date,id);
+   }
+   db.exec('COMMIT');
+  }catch(error){db.exec('ROLLBACK');throw error}
+ }
+ return {ensure,info};
 }

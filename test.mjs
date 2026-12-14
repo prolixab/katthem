@@ -580,7 +580,7 @@ test('Gränssnitt: roller, öppet hus, påminnelser och bekräftelse över rekom
  assert.match(elements.get('#app').innerHTML,/Manual för volontärer/);
  const volunteerManual=vm.runInContext('portalManual()',context);
  assert.doesNotMatch(volunteerManual,/Ändra rekommenderat antal deltagare|Grafisk profil och logotyp|Volontärspåse|Administration →|CSV-import|superadmin|GitHub|Byt namn på katthem/i);
- for(const topic of ['Steg till första bokningen','Boka ett pass','Min profil','Tillfälliga lösenord','Engagemang, introduktion och gallring'])assert.ok(volunteerManual.includes(topic));
+ for(const topic of ['Introduktion – från första passet till godkännande','Boka ett pass','Min profil','Tillfälliga lösenord','Engagemang, introduktion och gallring'])assert.ok(volunteerManual.includes(topic));
  fixture.user.role='admin';const adminManual=vm.runInContext('portalManual()',context);assert.match(adminManual,/Ändra rekommenderat antal deltagare|Grafisk profil och logotyp/);assert.match(adminManual,/Volontärspåse/);assert.doesNotMatch(adminManual,/GitHub/i);
  fixture.user.role='superadmin';const superManual=vm.runInContext('portalManual()',context);assert.match(superManual,/Superadmin: aktivera och kontrollera e-post/);assert.doesNotMatch(superManual,/GitHub/i);fixture.user.role='volunteer';
 
