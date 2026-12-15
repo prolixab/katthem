@@ -996,3 +996,11 @@ I ursprungliga Huskvarna skapas en separat kalenderhändelse **Introduktion för
 Varje tillfälle kan hanteras som en lokal händelse, med bokningar och manuella namn. Det finns inget deltagartak; standardbehovet är en deltagare och kan ändras av admin för tillfället. Tillfället ger aktivitet men inga praktiska introduktionspass eller grönmarkeringsmeriter. Kalenderposten är inte en automatiskt skickad inbjudan och godkänner inte introduktionen. Ansvarig stämmer av deltagandet.
 
 Ursprungsdatum lagras i `volunteer_introduction_origins`, så flyttade, inställda eller arkiverade tillfällen inte återskapas vid omstart. Ett exakt matchande befintligt tillfälle återanvänds. Bokningar bevaras vid redigering enligt vanliga regler. Vid historikgallring kan passkopplingen nollställas utan att ursprunget eller personuppgifter behöver lagras där.
+
+## Avbokningar och bemanningsuppmaning
+
+Admin och SA ser Avbokningar – uppföljning under Volontärer och antal i profilkortet. Siffran 5(2) betyder fem egna avbokningar och två sena avbokningar via behörig ansvarig mindre än 24 timmar före passets start. Övriga avbokningar åt någon annan redovisas separat. Ordinarie rättigheter för admin, samordnare och eventansvariga gäller. Statistiken gäller valt hem och rullande tolv månader, omfattar även gemensamma event i deltagarens bokningshem och börjar registreras vid installation av funktionen. Äldre avbokningar återskapas inte. Inställda pass och efterhandsrättelser räknas inte. Ingen automatisk behörighetsändring sker.
+
+Avbokningsregistrering och borttagning sparas i samma transaktion. Endast personnyckel, katthem, tid och kategori lagras, utan orsak eller medicinska uppgifter. Poster gallras efter tolv månader och vid profilgallring. Adminstatistik skickas inte till volontärer eller samordnare.
+
+Efter avbokning av ett lokalt pass som börjar inom sju dygn och lämnar en bokad eller manuellt angiven person kvar visas en uppmaning med kopierbar Messenger-text. Ingen automatisk sändning sker. Befintlig spärr för sista myndiga deltagaren när personer under 18 är bokade gäller fortfarande. Även gemensamma event visar uppmaningen när en deltagare blir kvar inom sju dygn.

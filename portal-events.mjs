@@ -1,7 +1,9 @@
+import {createCancellationStats} from './cancellation-stats.mjs';
 import {ageOnDay} from './age-policy.mjs';
 import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
 import {displayNames} from './display.mjs';
 export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBooked=()=>{},now=()=>Date.now()}){
+ const cancellations=createCancellationStats(db,{now});
  db.exec(`CREATE TABLE IF NOT EXISTS shared_events(id INTEGER PRIMARY KEY,title TEXT NOT NULL,note TEXT NOT NULL,date TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,required INTEGER NOT NULL,capacity INTEGER NOT NULL DEFAULT 0,targets TEXT NOT NULL,organizers TEXT NOT NULL,goals TEXT NOT NULL DEFAULT '{}',cancelled INTEGER NOT NULL DEFAULT 0,revision INTEGER NOT NULL DEFAULT 0);CREATE TABLE IF NOT EXISTS shared_event_bookings(event_id INTEGER NOT NULL REFERENCES shared_events(id),source TEXT NOT NULL,user_id INTEGER NOT NULL,home TEXT NOT NULL,PRIMARY KEY(event_id,source,user_id));`);
  if(!db.prepare('PRAGMA table_info(shared_events)').all().some(c=>c.name==='extra_info'))db.exec("ALTER TABLE shared_events ADD COLUMN extra_info TEXT NOT NULL DEFAULT ''");
  const fail=(message,status=400,code)=>{throw Object.assign(Error(message),{status,code})};
@@ -73,7 +75,7 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
   db.exec('BEGIN IMMEDIATE');try{const e=read(id),manage=manages(p,e);if(!sees(p,e)||!same(p,person)&&!manage)fail('Du saknar behörighet.',403);
    if(new Date(e.date+'T'+e.end)<=now()||!manage&&new Date(e.date+'T'+e.start)-now()<86400000)fail('Kontakta eventansvarig för sen avbokning.',409);
    const rows=bookingRows(e),remaining=rows.filter(b=>!same(b,person));if(remaining.length===rows.length)fail('Bokningen finns inte.',404);if(!e.cancelled)assertAdults(e,remaining);
-   db.prepare('DELETE FROM shared_event_bookings WHERE event_id=? AND source=? AND user_id=?').run(id,person.source,person.user_id);db.exec('COMMIT');
+   const booked=rows.find(b=>same(b,person));cancellations.purge();cancellations.record({userId:person.user_id,source:person.source,home:booked.home,actorId:p.user_id,actorSource:p.source,slot:e,assisted:manage});db.prepare('DELETE FROM shared_event_bookings WHERE event_id=? AND source=? AND user_id=?').run(id,person.source,person.user_id);db.exec('COMMIT');return !e.cancelled&&remaining.length===1&&new Date(e.date+'T'+e.start)>now()&&new Date(e.date+'T'+e.start)-now()<=7*86400000?{date:e.date,start:e.start,end:e.end,title:e.title}:null;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function cancel(p,id,revision){const e=read(id);if(!manages(p,e))fail('Du saknar behörighet.',403);if(new Date(e.date+'T'+e.end)<=now())fail('Eventet är avslutat.');if(!Number.isInteger(revision)||!db.prepare('UPDATE shared_events SET cancelled=1,revision=revision+1 WHERE id=? AND revision=?').run(id,revision).changes)fail('Öppna eventet igen.',409)}
@@ -85,5 +87,5 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
  }
  function list(p,home){return db.prepare('SELECT id FROM shared_events WHERE archived_at IS NULL ORDER BY date,start,id').all().map(r=>read(r.id)).filter(e=>sees(p,e)&&(!home||e.targets.includes(home))).map(e=>view(p,e))}
  function detail(p,id){const e=read(id);if(!sees(p,e))fail('Du saknar åtkomst.',403);return view(p,e)}
- return {list,detail,save,book,cancelBooking,cancel,archive,manages,read};
+ return {list,detail,save,book,cancelBooking,cancel,archive,manages,read,purgeCancellations:cancellations.purge};
 }

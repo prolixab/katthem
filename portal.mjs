@@ -338,7 +338,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
      const eligibility=await local.json();if(!local.ok)return send(eligibility,local.status);
      sharedEvents.book(p,id,{...fields,person,intro_budget:eligibility.intro_budget,intro_started_at:eligibility.intro_started_at});void flushSharedConfirmations();return send({ok:true});
     }
-    if(action==='bookings'&&req.method==='DELETE'){sharedEvents.cancelBooking(p,id,fields.person||p);return send({ok:true});}
+    if(action==='bookings'&&req.method==='DELETE'){const notice=sharedEvents.cancelBooking(p,id,fields.person||p);return send({ok:true,cancellation_notice:notice||undefined});}
     fail('Metoden stöds inte.',405);
    }
    if(url.pathname==='/api/portal/display/security'){
@@ -598,9 +598,9 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,host,resolve)});
  const startupBackup=setTimeout(()=>{try{sharedRetention.run()}catch{console.error('Gallring av gammal eventhistorik misslyckades; nytt försök görs automatiskt.')}void flushSharedConfirmations();void maybeBackup()},1000);startupBackup.unref();
- const lifecycleTimer=setInterval(()=>{if(!backupBusy){try{sharedRetention.run();lifecycle.purge();audit.prune()}catch{console.error('Underhåll kunde inte slutföras; nytt försök görs automatiskt.')}void flushSharedConfirmations();void maybeBackup()}},60000);lifecycleTimer.unref();
+ const lifecycleTimer=setInterval(()=>{if(!backupBusy){try{sharedRetention.run();sharedEvents.purgeCancellations();lifecycle.purge();audit.prune()}catch{console.error('Underhåll kunde inte slutföras; nytt försök görs automatiskt.')}void flushSharedConfirmations();void maybeBackup()}},60000);lifecycleTimer.unref();
  const close=async()=>{clearTimeout(startupBackup);clearInterval(lifecycleTimer);closing=true;if(backupTask)await backupTask.catch(()=>{});await new Promise(r=>server.close(r));if(sharedConfirmationTask)await sharedConfirmationTask;await Promise.all([...workers.values()].map(w=>new Promise(r=>{if(w.child.exitCode!==null)return r();w.child.once('exit',r);w.child.kill()})));registry.close()};
- return {server,close,maintenance:()=>{sharedRetention.run();lifecycle.purge()}};
+ return {server,close,maintenance:()=>{sharedRetention.run();sharedEvents.purgeCancellations();lifecycle.purge()}};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const network=process.platform==='win32'&&root.startsWith('\\\\');const dataDir=process.env.DATA_DIR||(network&&process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'Katthem','data'):path.join(root,'data'));
