@@ -2,6 +2,7 @@ const form=document.querySelector('#registration-form'),status=document.querySel
 async function request(method='GET',body){const response=await fetch('/api/registration?shelter='+encodeURIComponent(form.elements.shelter.value||home||''),{method,headers:{'x-registration-key':key,...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(data.error||'Registreringen kunde inte slutföras.');return data}
 function applyRegistrationBranding(branding){
  if(!branding)return;
+ window.PortalTheme?.apply(branding);
  const palette={'--green':branding.primary,'--cream':branding.background,'--ink':branding.text,'--muted':branding.text,'--orange':branding.accent,'--surface':branding.surface,'--on-primary':branding.on_primary};
  for(const [property,color] of Object.entries(palette))if(/^#[0-9a-f]{6}$/i.test(color||''))document.documentElement.style.setProperty(property,color);
  if(branding.logo){

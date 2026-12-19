@@ -281,4 +281,6 @@ form [hidden]{display:none}
 /* Task-based manual navigation */
 .manual-topics{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.manual-topics button{white-space:normal;text-align:left;max-width:100%}.manual-topic{margin-top:28px;scroll-margin-top:90px}.manual-topic h3{margin-bottom:6px}.manual-topic:focus-visible{outline:2px solid var(--green);outline-offset:6px}.manual-topic[hidden]{display:none}
 
-.nav-items .community-nav{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;text-decoration:none;color:inherit;font-weight:600}.nav-items .community-nav:hover{background:var(--surface-alt,#eef3f8)}.community-nav svg{width:20px;height:20px}
+/* Shared interaction states across portal views and public forms. */
+:where(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.registration-page input:is([type=checkbox],[type=radio]){accent-color:var(--green)}

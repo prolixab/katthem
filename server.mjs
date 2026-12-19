@@ -695,7 +695,7 @@ const server=http.createServer(async(req,res)=>{
  }
  fail('Sidan finns inte.',404);
  }
- const files={'/':'index.html','/app.js':'app.js','/schedule-view.js':'schedule-view.js','/presence.js':'presence.js','/style.css':'style.css','/portal-cat.png':'portal-cat.png','/portal-cat-480.webp':'portal-cat-480.webp','/portal-cat-960.webp':'portal-cat-960.webp'};const file=files[url.pathname];if(!file){res.writeHead(404);return res.end('Not found')}
+ const files={'/':'index.html','/app.js':'app.js','/schedule-view.js':'schedule-view.js','/presence.js':'presence.js','/style.css':'style.css','/theme.js':'theme.js','/portal-cat.png':'portal-cat.png','/portal-cat-480.webp':'portal-cat-480.webp','/portal-cat-960.webp':'portal-cat-960.webp'};const file=files[url.pathname];if(!file){res.writeHead(404);return res.end('Not found')}
  const isAsset=file.endsWith('.js')||file.endsWith('.css');
  const conditional=['GET','HEAD'].includes(req.method)&&isAsset;
  let content;
