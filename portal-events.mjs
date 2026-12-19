@@ -1,3 +1,4 @@
+import {externalEventCount} from './community.mjs';
 import {createCancellationStats} from './cancellation-stats.mjs';
 import {ageOnDay} from './age-policy.mjs';
 import {eventStaffing,assertEventCapacity} from './event-staffing.mjs';
@@ -36,14 +37,15 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
    if(!p.global&&(!old||JSON.stringify(old.targets)!==JSON.stringify(e.targets)||JSON.stringify(old.organizers)!==JSON.stringify(e.organizers))&&!e.targets.every(h=>admin(p,h)))fail('Admin i samtliga deltagande hem eller SA behöver välja hem och eventansvariga.',403);
    if(old){
     if(old.revision!==input.revision)fail('Händelsen har ändrats. Öppna den igen.',409);
-    const bookings=bookingRows(old);if(e.capacity&&bookings.length>e.capacity)fail('Taket får inte vara lägre än antalet bokade.');
+    const bookings=bookingRows(old);if(e.capacity&&bookings.length+(old?externalEventCount(db,'shared:'+old.id):0)>e.capacity)fail('Taket får inte vara lägre än antalet bokade.');
+    if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='activity_bookings'").get()&&db.prepare('SELECT home FROM activity_bookings WHERE event_key=?').all('shared:'+old.id).some(b=>!e.targets.includes(b.home)))fail('Avboka aktivitetspersoner från hemmet innan det tas bort.');
     if(bookings.some(b=>!e.targets.includes(b.home)))fail('Avboka deltagare från hemmet innan det tas bort.');
     if(bookings.some(b=>hasOverlap(e,b,old.id))&&input.confirmOverlap!==true)fail('Den nya tiden överlappar deltagarnas andra bokningar. Bekräfta för att spara.',409,'OVERLAPPING_BOOKING');
     assertAdults(e,bookings);
     db.prepare('UPDATE shared_events SET title=?,note=?,extra_info=?,date=?,start=?,end=?,required=?,capacity=?,targets=?,organizers=?,goals=?,cancelled=0,revision=revision+1 WHERE id=?').run(e.title,e.note,e.extra_info?.trim()??old.extra_info,e.date,e.start,e.end,e.required,e.capacity,JSON.stringify(e.targets),JSON.stringify(e.organizers),JSON.stringify(e.goals),id);
    }else{
     const bookings=convert?convert.move():[];
-    if(e.capacity&&bookings.length>e.capacity)fail('Taket får inte vara lägre än antalet bokade.');
+    if(e.capacity&&bookings.length+(old?externalEventCount(db,'shared:'+old.id):0)>e.capacity)fail('Taket får inte vara lägre än antalet bokade.');
     if(bookings.some(b=>hasOverlap(e,b,null,convert))&&input.confirmOverlap!==true)fail('Den nya tiden överlappar deltagarnas andra bokningar. Bekräfta för att spara.',409,'OVERLAPPING_BOOKING');
     assertAdults(e,bookings);
     id=Number(db.prepare('INSERT INTO shared_events(title,note,extra_info,date,start,end,required,capacity,targets,organizers,goals) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(e.title,e.note,e.extra_info?.trim()||'',e.date,e.start,e.end,e.required,e.capacity,JSON.stringify(e.targets),JSON.stringify(e.organizers),JSON.stringify(e.goals)).lastInsertRowid);
@@ -65,9 +67,9 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
    if(e.cancelled||new Date(e.date+'T'+e.start)<=now())fail('Eventet är inställt eller har börjat.',409);
    if(fields.intro_budget!==null&&fields.intro_budget!==undefined){const count=db.prepare('SELECT e.date,e.start FROM shared_event_bookings b JOIN shared_events e ON e.id=b.event_id WHERE b.source=? AND b.user_id=? AND e.cancelled=0').all(person.source,person.user_id).filter(e=>new Date(e.date+'T'+e.start+':00').getTime()>=(fields.intro_started_at||0)).length;if(count>=fields.intro_budget)fail('Dina tre introduktionsbokningar är använda. Kontakta admin.',409,'INTRODUCTION_LIMIT');}
    const rows=bookingRows(e);if(rows.some(b=>same(b,person)))fail('Du är redan bokad på eventet.',409);
-   assertEventCapacity({kind:'event',capacity:e.capacity},rows.length);assertAdults(e,[...rows,person]);
+   assertEventCapacity({kind:'event',capacity:e.capacity},rows.length+externalEventCount(db,'shared:'+e.id));assertAdults(e,[...rows,person]);
    if(hasOverlap(e,person,id)&&fields.confirmOverlap!==true)fail('Eventet överlappar en annan bokning. Vill du boka ändå?',409,'OVERLAPPING_BOOKING');
-   db.prepare('INSERT INTO shared_event_bookings VALUES(?,?,?,?)').run(id,person.source,person.user_id,home);if(!same(p,person))onBooked({event:e,person,actor:p});db.exec('COMMIT');
+   db.prepare('INSERT INTO shared_event_bookings VALUES(?,?,?,?)').run(id,person.source,person.user_id,home);cancellations.recordBooking({userId:person.user_id,source:person.source,home});if(!same(p,person))onBooked({event:e,person,actor:p});db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function cancelBooking(p,id,person=p){
@@ -83,7 +85,7 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
  function view(p,e){
   const manage=manages(p,e),rows=bookingRows(e),labels=displayNames(rows.map(b=>({user_id:b.source+':'+b.user_id,name:account(b.source,b.user_id)?.name||'Tidigare volontär'})));
   const people=rows.map(b=>({...(manage?{source:b.source,user_id:b.user_id}:{}),home:b.home,home_name:houses().find(h=>h.id===b.home)?.name||b.home,name:manage?account(b.source,b.user_id)?.name||'Tidigare volontär':labels.get(b.source+':'+b.user_id).label,mine:same(p,b)}));
-  return {...e,id:'shared-'+e.id,event_id:e.id,shared_event:true,kind:'event',minimum_staff:e.required,booked:rows.length,mine:rows.some(b=>same(p,b))?1:0,names:people.map(b=>b.name),participants:people,can_manage:!!manage,can_assign:!!p.global||e.targets.every(h=>admin(p,h)),organizer_names:e.organizers.map(o=>active(o.source,o.user_id)?.name).filter(Boolean),home_names:e.targets.map(h=>houses().find(x=>x.id===h)?.name||h),green_booked:0};
+  return {...e,id:'shared-'+e.id,event_id:e.id,shared_event:true,kind:'event',minimum_staff:e.required,external_count:externalEventCount(db,'shared:'+e.id),booked:rows.length+externalEventCount(db,'shared:'+e.id),mine:rows.some(b=>same(p,b))?1:0,names:people.map(b=>b.name),participants:people,can_manage:!!manage,can_assign:!!p.global||e.targets.every(h=>admin(p,h)),organizer_names:e.organizers.map(o=>active(o.source,o.user_id)?.name).filter(Boolean),home_names:e.targets.map(h=>houses().find(x=>x.id===h)?.name||h),green_booked:0};
  }
  function list(p,home){return db.prepare('SELECT id FROM shared_events WHERE archived_at IS NULL ORDER BY date,start,id').all().map(r=>read(r.id)).filter(e=>sees(p,e)&&(!home||e.targets.includes(home))).map(e=>view(p,e))}
  function detail(p,id){const e=read(id);if(!sees(p,e))fail('Du saknar åtkomst.',403);return view(p,e)}

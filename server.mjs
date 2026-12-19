@@ -1,3 +1,4 @@
+import {externalEventCount} from './community.mjs';
 import {createCancellationStats} from './cancellation-stats.mjs';
 import {createAcademy} from './academy.mjs';
 import {setAdultConfirmation} from './adult-confirmation.mjs';
@@ -10,7 +11,7 @@ import {createRoutineReminders} from './routine-reminders.mjs';
 import {createAgePolicy} from './age-policy.mjs';
 import {createPresence} from './presence.mjs';
 import {createBookingSettings} from './booking-settings.mjs';
-import {scheduleData,scheduleRange} from './schedule-data.mjs';
+import {scheduleData as baseScheduleData,scheduleRange} from './schedule-data.mjs';
 import {initPasswordPolicy,requiresPasswordChange,setPasswordChange,temporaryPassword} from './password-policy.mjs';
 import {createBranding} from './branding.mjs';
 import {createEngagement} from './engagement.mjs';
@@ -252,6 +253,8 @@ function registrationFollowup(user){
  const boardMember=db.prepare("SELECT 1 FROM member_profiles WHERE user_id=? AND board_role<>'none' AND status='active'").get(user.id);
  return isAdmin(user)||boardMember?passwordReset.incompleteRegistrations():undefined;
 }
+function externalCount(id){return externalEventCount(portalRegistry,'local:'+process.env.PORTAL_SHELTER_ID+':'+id)}
+function scheduleData(...args){const result=baseScheduleData(...args),seen=new Set();for(const list of [result.slots,result.upcoming_events])for(const s of list||[])if(s.kind==='event'&&!s.cancelled&&!seen.has(s)){seen.add(s);s.external_count=externalCount(s.id);s.booked+=s.external_count}return result}
 function cancellationSummary(){const data=cancellationStats.summary(),rows=new Map(data.rows.map(r=>[r.user_id,r]));if(portalRegistry?.prepare("SELECT 1 FROM sqlite_master WHERE name='cancellation_records'").get()){for(const u of db.prepare("SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM engagements WHERE status='purged')").all()){const person=sharedIdentity(u.id),r=portalRegistry.prepare("SELECT SUM(category='self') self,SUM(category='late') late,SUM(category='other') other FROM cancellation_records WHERE home=? AND source=? AND user_id=? AND cancelled_at>=?").get(process.env.PORTAL_SHELTER_ID,person.source,person.user_id,data.from),local=rows.get(u.id)||{user_id:u.id,self:0,late:0,other:0};for(const key of ['self','late','other'])local[key]+=r[key]||0;rows.set(u.id,local)}}return {...data,rows:[...rows.values()]}}
 function snapshot(user){
  if(requiresPasswordChange(user))return {password_change_required:true,user:{id:user.id,name:user.name,email:user.email,role:user.role,must_change_password:true},branding:branding.get()};
@@ -350,6 +353,7 @@ const server=http.createServer(async(req,res)=>{
  if(url.pathname==='/api/password-reset/confirm'&&req.method==='POST'){resetRateLimit(req);const p=await body(req);return send(passwordReset.reset(p?.token,p?.password))}
  if(!user)fail('Logga in för att fortsätta.',401);
  if(requiresPasswordChange(user)&&!['/api/state','/api/password','/api/logout'].includes(url.pathname))fail('Byt lösenord innan du fortsätter.',403,'PASSWORD_CHANGE_REQUIRED');
+ if(url.pathname==='/api/statistics'&&req.method==='GET'){if(!isAdmin(user))fail('Adminbehörighet krävs.',403);const counts=completedCounts(),cancellations=cancellationSummary(),bookingActivity=cancellationStats.bookingSummary(),rows=db.prepare("SELECT id,name FROM users WHERE id NOT IN (SELECT user_id FROM engagements WHERE status='purged') ORDER BY name").all().map(u=>{const c=cancellations.rows.find(c=>c.user_id===u.id)||{},person=sharedIdentity(u.id),local=db.prepare('SELECT s.date,s.end FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE b.user_id=? AND s.cancelled=0').all(u.id).filter(s=>new Date(s.date+'T'+s.end)>Date.now()).length,shared=portalRegistry?.prepare("SELECT 1 FROM sqlite_master WHERE name='shared_events'").get()?portalRegistry.prepare('SELECT e.date,e.end FROM shared_event_bookings b JOIN shared_events e ON e.id=b.event_id WHERE b.source=? AND b.user_id=? AND e.cancelled=0').all(person.source,person.user_id).filter(s=>new Date(s.date+'T'+s.end)>Date.now()).length:0;const ownBooked=bookingActivity.rows.find(b=>b.user_id===u.id)?.booked||0,sharedBooked=portalRegistry?.prepare("SELECT 1 FROM sqlite_master WHERE name='booking_records'").get()?portalRegistry.prepare('SELECT count(*) n FROM booking_records WHERE home=? AND source=? AND user_id=? AND booked_at>=?').get(process.env.PORTAL_SHELTER_ID,person.source,person.user_id,bookingActivity.from).n:0;return {id:u.id,name:u.name,completed:counts.get(u.id)||0,bookings_created:ownBooked+sharedBooked,booked:local+shared,self:c.self||0,admin:(c.late||0)+(c.other||0)}});return send({shelter:currentShelterName(),booking_started_at:bookingActivity.started_at,started_at:cancellations.started_at,rows})}
  if(url.pathname.startsWith('/api/presence'))return send(await presence.route({pathname:url.pathname,method:req.method,uid:user.id,manage:isSuperAdmin(user),admin:isAdmin(user),payload:['GET','HEAD'].includes(req.method)?undefined:await body(req),baseUrl:appOrigin||req.headers['x-portal-origin']||'http://'+req.headers.host,home:process.env.PORTAL_SHELTER_ID||'huskvarna',authorized:Boolean(process.env.GATEWAY_SECRET&&req.headers['x-presence-proof']===process.env.GATEWAY_SECRET)}));
  if(url.pathname==='/api/calendar/subscription'){
   if(req.method==='DELETE'){db.prepare('DELETE FROM calendar_subscriptions WHERE user_id=?').run(user.id);return send({revoked:true})}
@@ -415,7 +419,7 @@ const server=http.createServer(async(req,res)=>{
  const p=await body(req),uid=canManageBookings(user)&&p.userId?Number(p.userId):user.id; assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id,count:0});
  schedule.ensure();ensureOpenHouse();
  if(p.preview===true){const plan=recurring.preview(uid,p);for(const row of plan.rows.filter(r=>r.status==='new'))agePolicy.assertBook(uid,db.prepare('SELECT * FROM slots WHERE id=?').get(row.slot_id));assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id,count:plan.rows.filter(r=>r.status==='new').length});return send(plan)}
- recurring.book(uid,p,{validate:(count,rows)=>{assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id,count});for(const row of rows)agePolicy.assertBook(uid,db.prepare('SELECT * FROM slots WHERE id=?').get(row.slot_id))},onBooked:rows=>{if(uid!==user.id)notifications.queueBookings(uid,rows.map(r=>db.prepare('SELECT * FROM slots WHERE id=?').get(r.slot_id)),user)}});notifications.run().catch(()=>console.error('Bokningsbekräftelse kunde inte skickas.'));return send(snapshot(user));
+ recurring.book(uid,p,{validate:(count,rows)=>{assertPortalIntroduction(uid,{admin:canManageBookings(user)&&uid!==user.id,count});for(const row of rows)agePolicy.assertBook(uid,db.prepare('SELECT * FROM slots WHERE id=?').get(row.slot_id))},onBooked:rows=>{for(const row of rows)cancellationStats.recordBooking({userId:uid});if(uid!==user.id)notifications.queueBookings(uid,rows.map(r=>db.prepare('SELECT * FROM slots WHERE id=?').get(r.slot_id)),user)}});notifications.run().catch(()=>console.error('Bokningsbekräftelse kunde inte skickas.'));return send(snapshot(user));
  }
  if(url.pathname==='/api/bookings'&&req.method==='POST'){
 
@@ -429,12 +433,12 @@ const server=http.createServer(async(req,res)=>{
  if(!db.prepare('SELECT id FROM users WHERE id=? AND active=1').get(uid))fail('Volontären är inte aktiv.');
  if(db.prepare('SELECT id FROM bookings WHERE user_id=? AND slot_id=?').get(uid,slot.id))fail('Passet är redan bokat.',409);
  const ageOverride=agePolicy.assertBook(uid,slot,{confirmedAdult:p.confirmAdultPresence===true});assertSharedOverlap(uid,slot,p.confirmOverlap===true);
- const bookedCount=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n+manualParticipants(slot.manual_names).length;assertEventCapacity(slot,bookedCount);
+ const bookedCount=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(slot.id).n+manualParticipants(slot.manual_names).length+externalCount(slot.id);assertEventCapacity(slot,bookedCount);
  const recommendedLimit=bookingSettings.get().recommended_limit;
  if(slot.kind!=='event'&&bookedCount>=recommendedLimit&&p.confirmOverLimit!==true)fail('Det är redan minst '+recommendedLimit+' anmälda. Vill du boka ändå?',409,'RECOMMENDED_LIMIT');
  const overlaps=db.prepare('SELECT s.title,s.start,s.end FROM bookings b JOIN slots s ON s.id=b.slot_id WHERE s.cancelled=0 AND b.user_id=? AND s.date=? AND s.start<? AND s.end>?').all(uid,slot.date,slot.end,slot.start);
  if(overlaps.length&&p.confirmOverlap!==true)fail('Bokningen överlappar '+overlaps.map(s=>s.title+' '+s.start+'–'+s.end).join(', ')+' den '+slot.date+'. Vill du boka ändå?',409,'OVERLAPPING_BOOKING');
- const booking=db.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(uid,slot.id);if(ageOverride)agePolicy.recordOverride(Number(booking.lastInsertRowid),user.id,slot);if(uid!==user.id)notifications.queueBookings(uid,[slot],user);db.exec('COMMIT');
+ const booking=db.prepare('INSERT INTO bookings(user_id,slot_id) VALUES(?,?)').run(uid,slot.id);cancellationStats.recordBooking({userId:uid});if(ageOverride)agePolicy.recordOverride(Number(booking.lastInsertRowid),user.id,slot);if(uid!==user.id)notifications.queueBookings(uid,[slot],user);db.exec('COMMIT');
  }catch(e){db.exec('ROLLBACK');throw e}notifications.run().catch(()=>console.error('Bokningsbekräftelse kunde inte skickas.'));return send(snapshot(user));}
  if(url.pathname.startsWith('/api/bookings/')&&req.method==='DELETE'){
  db.exec('BEGIN IMMEDIATE');try{
@@ -483,7 +487,7 @@ const server=http.createServer(async(req,res)=>{
   const id=Number(url.pathname.split('/')[3]),p=await body(req);if(!p||typeof p.names!=='string'||p.names.length>500||/[\r\n\0]/.test(p.names)||typeof p.previous!=='string'||Object.keys(p).some(k=>!['names','previous'].includes(k)))fail('Ange namn på en rad, högst 500 tecken.');
   const slot=db.prepare('SELECT * FROM slots WHERE id=?').get(id);if(!slot||slot.archived_at||slot.kind==='converted_event')fail('Passet finns inte längre i det här schemat.',404);
   if(slot.manual_names!==p.previous)fail('Namnen har ändrats. Öppna passet igen innan du sparar.',409);
-  const accounts=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n;if(slot.kind==='event'&&slot.capacity>0&&accounts+manualParticipants(p.names).length>slot.capacity)fail('De manuella namnen ryms inte inom händelsens deltagartak.');
+  const accounts=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n;if(slot.kind==='event'&&slot.capacity>0&&accounts+manualParticipants(p.names).length+externalCount(id)>slot.capacity)fail('De manuella namnen ryms inte inom händelsens deltagartak.');
   db.prepare('UPDATE slots SET manual_names=? WHERE id=?').run(p.names.trim(),id);return send(snapshot(user));
  }
  if(url.pathname==='/api/volunteer-status'&&req.method==='GET')return send({users:volunteerStatusRows()});
@@ -677,7 +681,7 @@ const server=http.createServer(async(req,res)=>{
     if(rule.cancelled)fail('Passet 16–18 är inställt första söndagen i månaden på grund av öppet hus.');
     const conflicts=db.prepare('SELECT DISTINCT u.name,s.title,s.start,s.end FROM bookings current JOIN users u ON u.id=current.user_id JOIN bookings other ON other.user_id=current.user_id JOIN slots s ON s.id=other.slot_id WHERE current.slot_id=? AND other.slot_id<>? AND s.cancelled=0 AND s.date=? AND s.start<? AND s.end>?').all(id,id,p.date,p.end,p.start);
     if(conflicts.length&&p.confirmOverlap!==true)fail('Den nya tiden överlappar andra bokningar:\n'+conflicts.map(c=>c.name+': '+c.title+' '+c.start+'–'+c.end).join('\n')+'\nVill du spara ändringen ändå?',409,'OVERLAPPING_BOOKING');
-    if(slot.kind==='event'){const staffing=eventStaffing(p,slot),booked=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n+manualParticipants(slot.manual_names).length;if(staffing.capacity>0&&staffing.capacity<booked)fail('Deltagartaket får inte vara lägre än antalet befintliga bokningar.');db.prepare('UPDATE slots SET event_required=?,capacity=? WHERE id=?').run(staffing.required,staffing.capacity,id)}
+    if(slot.kind==='event'){const staffing=eventStaffing(p,slot),booked=db.prepare('SELECT COUNT(*) n FROM bookings WHERE slot_id=?').get(id).n+manualParticipants(slot.manual_names).length+externalCount(slot.id);if(staffing.capacity>0&&staffing.capacity<booked)fail('Deltagartaket får inte vara lägre än antalet befintliga bokningar.');db.prepare('UPDATE slots SET event_required=?,capacity=? WHERE id=?').run(staffing.required,staffing.capacity,id)}
     db.prepare('UPDATE slots SET date=?,start=?,end=?,title=?,note=?,extra_info=?,cancelled=0 WHERE id=?').run(p.date,p.start,p.end,p.title.trim(),p.note||'',(p.extra_info??slot.extra_info).trim(),id);
     if(slot.cancelled||p.date!==slot.date||p.start!==slot.start||p.end!==slot.end)db.prepare('DELETE FROM reminder_delivery WHERE booking_id IN (SELECT id FROM bookings WHERE slot_id=?)').run(id);
    }
