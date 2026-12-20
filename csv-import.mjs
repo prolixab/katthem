@@ -1,5 +1,5 @@
 // CSV supports comma or semicolon separators, quoted fields, escaped quotes and UTF-8 BOM.
-export function parseVolunteersCsv(text){
+export function parseCsvRows(text){
  if(typeof text!=='string'||text.length>500000)throw Error('Välj en CSV-fil på högst 500 kB.');
  text=text.replace(/^\uFEFF/,'');
  const first=text.split(/\r?\n/,1)[0],separator=first.includes(';')?';':',';
@@ -15,6 +15,10 @@ export function parseVolunteersCsv(text){
  }
  if(quoted)throw Error('Ett citerat fält saknar avslutande citattecken.');
  row.push(field);if(row.some(v=>v.trim()))rows.push(row);
+ return rows;
+}
+export function parseVolunteersCsv(text){
+ const rows=parseCsvRows(text);
  if(rows.length<2)throw Error('CSV-filen behöver en rubrikrad och minst en volontär.');
  if(rows.length>501)throw Error('Importera högst 500 volontärer åt gången.');
  const aliases={namn:'name',name:'name','e-post':'email',email:'email',lösenord:'password',password:'password',grön:'green',green:'green',katthem:'shelter',shelter:'shelter',ort:'shelter'};

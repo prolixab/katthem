@@ -44,3 +44,4 @@
  .community-ui :is(input,select,textarea){font-size:16px}
  .community-ui :is(th,td){padding:12px}
 }
+.inline-short-link{display:block;max-width:100%;margin:12px 0}.inline-short-result{display:block;overflow-wrap:anywhere}.inline-short-result:not(:empty){margin-top:12px}.inline-short-result label{margin-bottom:10px}.inline-short-result .small{display:block;margin-top:8px}

@@ -14,13 +14,19 @@ test('Bokningshjälp: rutiner, checklista, godkännande och engagemang leder til
 
 import {createPortal} from './portal.mjs';import {scryptSync} from 'node:crypto';
 test('Automatisk säkerhetskopiering: startar efter uppstart och verifierar en fullständig kopia', {timeout:20000},async()=>{
- const dir=fs.mkdtempSync(path.join(tmpdir(),'katthem-auto-backup-'));let portal;
+ const dir=fs.mkdtempSync(path.join(tmpdir(),'katthem-auto-backup-')),restoredDir=fs.mkdtempSync(path.join(tmpdir(),'katthem-restore-trial-'));let portal,restoredPortal;
  try{const db=new DatabaseSync(path.join(dir,'katthem.sqlite')),password='AutoBackupTest123';db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'volunteer',active INTEGER NOT NULL DEFAULT 1)");db.prepare('INSERT INTO users VALUES(1,?,?,?,?,1)').run('Admin','admin@backup.local','salt:'+scryptSync(password,'salt',64).toString('hex'),'superadmin');db.close();
  portal=await createPortal({dataDir:dir,port:0,env:{...process.env,NODE_ENV:'test',BACKUP_ENABLED:'1',BACKUP_DIR:'',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});const base='http://127.0.0.1:'+portal.server.address().port;
  const login=await fetch(base+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'admin@backup.local',password,portal_shelter:'huskvarna'})});assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];let status;
  for(let i=0;i<60;i++){const response=await fetch(base+'/api/portal/manage/backups',{headers:{cookie}});assert.equal(response.status,200);status=await response.json();if(status.copies.length)break;await new Promise(r=>setTimeout(r,50))}
  assert.equal(status.automatic_enabled,true);assert.equal(status.copies.length,1);assert.ok(status.copies[0].verified_at);assert.equal(status.last_error,null);assert.ok(verifyBackup(path.join(dir,'backups',status.copies[0].id)).databases>=2);
- }finally{if(portal)await portal.close();fs.rmSync(dir,{recursive:true,force:true})}
+ restoreBackup(path.join(dir,'backups',status.copies[0].id),restoredDir);
+ restoredPortal=await createPortal({dataDir:restoredDir,port:0,env:{...process.env,NODE_ENV:'test',BACKUP_ENABLED:'0',APP_URL:'',RESEND_API_KEY:'',EMAIL_FROM:'',BOOTSTRAP_SUPERADMIN_EMAIL:''}});
+ const restoredBase='http://127.0.0.1:'+restoredPortal.server.address().port;
+ assert.equal((await fetch(restoredBase+'/healthz')).status,200);
+ const restoredLogin=await fetch(restoredBase+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'admin@backup.local',password,portal_shelter:'huskvarna'})});assert.equal(restoredLogin.status,200);
+
+ }finally{if(restoredPortal)await restoredPortal.close();if(portal)await portal.close();fs.rmSync(dir,{recursive:true,force:true});fs.rmSync(restoredDir,{recursive:true,force:true})}
 });
 
 function unzip(buffer){return new Promise((resolve,reject)=>yauzl.fromBuffer(buffer,{lazyEntries:true},(error,zip)=>{if(error)return reject(error);const files=new Map();zip.on('error',reject);zip.on('entry',entry=>zip.openReadStream(entry,(error,stream)=>{if(error)return reject(error);const chunks=[];stream.on('error',reject);stream.on('data',chunk=>chunks.push(chunk));stream.on('end',()=>{files.set(entry.fileName,Buffer.concat(chunks));zip.readEntry()})}));zip.on('end',()=>resolve(files));zip.readEntry()}))}

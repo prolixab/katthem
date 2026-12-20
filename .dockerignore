@@ -82,3 +82,9 @@
 !community.mjs
 
 !short-links.mjs
+
+!backup-mail.mjs
+!backup-recovery.mjs
+
+!green-cancellation-alerts.mjs
+!interest-import.mjs

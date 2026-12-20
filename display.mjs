@@ -9,14 +9,17 @@ export function createScheduleDisplay(registry,{now=()=>Date.now()}={}){
  if(!registry.prepare('PRAGMA table_info(schedule_displays)').all().some(c=>c.name==='device_revision'))registry.exec('ALTER TABLE schedule_displays ADD COLUMN device_revision INTEGER NOT NULL DEFAULT 0');
  if(!registry.prepare('PRAGMA table_info(schedule_displays)').all().some(c=>c.name==='security_enabled'))registry.exec('ALTER TABLE schedule_displays ADD COLUMN security_enabled INTEGER NOT NULL DEFAULT 0');
  if(!registry.prepare('PRAGMA table_info(display_devices)').all().some(c=>c.name==='label'))registry.exec("ALTER TABLE display_devices ADD COLUMN label TEXT NOT NULL DEFAULT ''");
+ for(const [column,type] of [['id','TEXT'],['last_seen','INTEGER NOT NULL DEFAULT 0']])if(!registry.prepare('PRAGMA table_info(display_devices)').all().some(c=>c.name===column))registry.exec('ALTER TABLE display_devices ADD COLUMN '+column+' '+type);
+ registry.exec("UPDATE display_devices SET id=lower(hex(randomblob(16))) WHERE id IS NULL");
+ function devices(home){return registry.prepare('SELECT id,label,last_seen FROM display_devices WHERE home=? AND approved=1 AND expires>? AND link_hash=(SELECT key_hash FROM schedule_displays WHERE home=?) ORDER BY label,id').all(home,now(),home)}
  function deviceLabel(value){
   if(typeof value!=='string'||value.length>80||/[\u0000-\u001f\u007f]/.test(value))fail('Ange ett visningsnamn på högst 80 tecken.');
   return value.trim();
  }
  function status(home){
   const row=registry.prepare('SELECT * FROM schedule_displays WHERE home=?').get(home);
-  const device=registry.prepare('SELECT label FROM display_devices WHERE home=? AND approved=1 AND expires>?').get(home,now());
-  return {security_enabled:Boolean(row?.security_enabled),enabled:Boolean(row?.key_hash),show_names:Boolean(row?.show_names),allow_checkin:Boolean(row?.allow_checkin),revision:row?.revision||0,device_revision:row?.device_revision||0,device_registered:Boolean(device),device_label:device?.label||''};
+  const list=devices(home),device=list[0];
+  return {security_enabled:Boolean(row?.security_enabled),enabled:Boolean(row?.key_hash),show_names:Boolean(row?.show_names),allow_checkin:Boolean(row?.allow_checkin),revision:row?.revision||0,device_revision:row?.device_revision||0,device_registered:Boolean(device),device_label:device?.label||'',devices:list};
  }
  function configure(home,p,enabled){
   if(enabled&&p?.allow_checkin===true&&!p.show_names)fail('Aktivera visning av förnamn för att använda dagens namnlista.');
@@ -29,39 +32,42 @@ export function createScheduleDisplay(registry,{now=()=>Date.now()}={}){
  function enroll(home,key,token){
   authorize(home,key);registry.prepare('DELETE FROM display_devices WHERE expires<=? OR (approved=0 AND pair_expires<=?)').run(now(),now());
   const existing=typeof token==='string'&&/^[a-f0-9]{64}$/.test(token)?registry.prepare('SELECT * FROM display_devices WHERE home=? AND token_hash=? AND link_hash=?').get(home,digest(token),digest(key)):null;
-  if(existing?.approved)return {approved:true};
+  if(existing?.approved){authorizeDevice(home,key,token);return {approved:true,token}}
   if(!existing&&registry.prepare('SELECT count(*) n FROM display_devices WHERE home=? AND approved=0').get(home).n>=10)fail('Flera registreringar väntar. Försök igen om tio minuter.',429);
   const deviceToken=existing?token:randomBytes(32).toString('hex');
   const pairingCode=expiry=>createHmac('sha256',deviceToken).update('display-pairing:'+expiry).digest('hex').slice(0,10).toUpperCase();
   // Keep the displayed code valid across a reload while its registration is pending.
   if(existing&&existing.pair_hash===digest(pairingCode(existing.pair_expires))){
-   return {approved:false,pairing_code:pairingCode(existing.pair_expires),pairing_expires:existing.pair_expires};
+   return {approved:false,pairing_code:pairingCode(existing.pair_expires),pairing_expires:existing.pair_expires,pairing_remaining_ms:Math.max(0,existing.pair_expires-now())};
   }
   const expires=now()+600000,code=pairingCode(expires);
-  registry.prepare('INSERT INTO display_devices(home,token_hash,link_hash,pair_hash,pair_expires,expires) VALUES(?,?,?,?,?,?) ON CONFLICT(home,token_hash) DO UPDATE SET pair_hash=excluded.pair_hash,pair_expires=excluded.pair_expires,expires=excluded.expires').run(home,digest(deviceToken),digest(key),digest(code),expires,now()+365*86400000);
-  return {approved:false,pairing_code:code,pairing_expires:expires,token:deviceToken};
+  registry.prepare('INSERT INTO display_devices(home,token_hash,link_hash,pair_hash,pair_expires,expires,id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(home,token_hash) DO UPDATE SET pair_hash=excluded.pair_hash,pair_expires=excluded.pair_expires,expires=excluded.expires').run(home,digest(deviceToken),digest(key),digest(code),expires,now()+365*86400000,randomBytes(16).toString('hex'));
+  return {approved:false,pairing_code:code,pairing_expires:expires,pairing_remaining_ms:Math.max(0,expires-now()),token:deviceToken};
  }
  function authorizeDevice(home,key,token){
   const config=authorize(home,key),row=typeof token==='string'&&/^[a-f0-9]{64}$/.test(token)?registry.prepare('SELECT * FROM display_devices WHERE home=? AND token_hash=? AND link_hash=? AND approved=1 AND expires>?').get(home,digest(token),digest(key),now()):null;
   if(!row)throw Object.assign(Error('Den här webbläsaren behöver godkännas av superadmin.'),{status:403,code:'DEVICE_REQUIRED'});
+  if(row.last_seen<now()-86400000||!row.last_seen)registry.prepare('UPDATE display_devices SET last_seen=?,expires=? WHERE home=? AND token_hash=?').run(now(),now()+365*86400000,home,row.token_hash);
   return {...config,device_hash:row.token_hash};
  }
  function bind(home,p,remove=false){
-  if(!p||Object.keys(p).some(k=>!['revision','device_revision',...(remove?[]:['pairing_code','label'])].includes(k))||!Number.isInteger(p.revision)||!Number.isInteger(p.device_revision)||!remove&&(typeof p.pairing_code!=='string'||! /^[A-F0-9]{10}$/.test(p.pairing_code.replace(/[ -]/g,'').toUpperCase())))fail('Ange koden som visas på skärmen och hämta aktuell status.');
+  if(!p||Object.keys(p).some(k=>!['revision','device_revision',...(remove?['device_id']:['pairing_code','label'])].includes(k))||!Number.isInteger(p.revision)||!Number.isInteger(p.device_revision)||!remove&&(typeof p.pairing_code!=='string'||! /^[A-F0-9]{10}$/.test(p.pairing_code.replace(/[ -]/g,'').toUpperCase())))fail('Ange koden som visas på skärmen och hämta aktuell status.');
+  if(remove&&p.device_id!==undefined&&(typeof p.device_id!=='string'||! /^[a-f0-9]{32}$/.test(p.device_id)))fail('Välj en visningsdator.');
   const label=remove?'':deviceLabel(p.label??'');
   registry.exec('BEGIN IMMEDIATE');try{
    const row=registry.prepare('SELECT * FROM schedule_displays WHERE home=?').get(home);if(!row?.key_hash||row.revision!==p.revision||row.device_revision!==p.device_revision)fail('Inställningen har ändrats. Öppna den igen.',409);
-   if(remove)registry.prepare('DELETE FROM display_devices WHERE home=?').run(home);
-   else{const device=registry.prepare('SELECT * FROM display_devices WHERE home=? AND link_hash=? AND pair_hash=? AND pair_expires>? AND approved=0').get(home,row.key_hash,digest(p.pairing_code.replace(/[ -]/g,'').toUpperCase()),now());if(!device)fail('Registreringskoden är ogiltig eller har gått ut. Kontrollera valt katthem och hämta en aktuell kod på visningsdatorn via samma länk.',409);registry.prepare('DELETE FROM display_devices WHERE home=? AND token_hash<>?').run(home,device.token_hash);registry.prepare('UPDATE display_devices SET approved=1,pair_hash=NULL,pair_expires=0,label=? WHERE home=? AND token_hash=?').run(label,home,device.token_hash)}
+   if(remove){const result=p.device_id?registry.prepare('DELETE FROM display_devices WHERE home=? AND id=? AND approved=1').run(home,p.device_id):registry.prepare('DELETE FROM display_devices WHERE home=?').run(home);if(p.device_id&&!result.changes)fail('Visningsdatorn har redan ändrats eller återkallats.',409);}
+   else{const device=registry.prepare('SELECT * FROM display_devices WHERE home=? AND link_hash=? AND pair_hash=? AND pair_expires>? AND approved=0').get(home,row.key_hash,digest(p.pairing_code.replace(/[ -]/g,'').toUpperCase()),now());if(!device)fail('Registreringskoden är ogiltig eller har gått ut. Kontrollera valt katthem och hämta en aktuell kod på visningsdatorn via samma länk.',409);registry.prepare('UPDATE display_devices SET approved=1,pair_hash=NULL,pair_expires=0,label=?,last_seen=? WHERE home=? AND token_hash=?').run(label,now(),home,device.token_hash)}
    registry.prepare('UPDATE schedule_displays SET device_revision=device_revision+1 WHERE home=?').run(home);registry.exec('COMMIT');return status(home);
   }catch(error){registry.exec('ROLLBACK');throw error}
  }
  function renameDevice(home,p){
   if(!p||!Number.isInteger(p.revision)||!Number.isInteger(p.device_revision)||typeof p.previous_label!=='string')fail('Hämta den godkända visningsdatorn igen.');
   const label=deviceLabel(p.label);
-  const result=registry.prepare(`UPDATE display_devices SET label=? WHERE home=? AND approved=1 AND expires>? AND label=? AND EXISTS(
+  const list=devices(home),id=p.device_id??(list.length===1?list[0].id:null);if(typeof id!=='string'||! /^[a-f0-9]{32}$/.test(id))fail('Välj en visningsdator.');
+  const result=registry.prepare(`UPDATE display_devices SET label=? WHERE home=? AND approved=1 AND expires>? AND label=? AND id=? AND EXISTS(
    SELECT 1 FROM schedule_displays s WHERE s.home=display_devices.home AND s.key_hash=display_devices.link_hash AND s.revision=? AND s.device_revision=?
-  )`).run(label,home,now(),p.previous_label,p.revision,p.device_revision);
+  )`).run(label,home,now(),p.previous_label,id,p.revision,p.device_revision);
   if(!result.changes)fail('Den godkända webbläsaren eller namnet har ändrats. Öppna inställningen igen.',409);
   return status(home);
  }

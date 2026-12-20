@@ -1,5 +1,5 @@
 const home=new URLSearchParams(location.search).get('shelter')||'',key=location.hash.slice(1),schedule=document.getElementById('schedule'),status=document.getElementById('status');
-let pending=false,lastSuccess=0,checkinBusy=false,activePass='',activeChoices='',deviceApproved=false,registrationStarted=false,qrTimer=null,registrationVisible=false;
+let pending=false,lastSuccess=0,checkinBusy=false,activePass='',activeChoices='',deviceApproved=false,registrationStarted=false,qrTimer=null,registrationVisible=false,registrationBusy=false,pairingTimer=null,pairingEndsAt=0;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dayLabel=date=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',weekday:'long',day:'numeric',month:'short'}).format(new Date(date+'T12:00:00Z'));
 function closeCheckin(){const dialog=document.getElementById('checkin-dialog');if(dialog?.open){dialog.close();dialog.replaceChildren()}activePass='';activeChoices=''}
@@ -63,17 +63,45 @@ function render(data){
  }
  document.getElementById('updated').textContent='Uppdaterat '+new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}).format(new Date());
 }
+function clearPairing(){if(pairingTimer)clearTimeout(pairingTimer);pairingTimer=null;pairingEndsAt=0}
+function pairingTick(){
+ if(pairingTimer)clearTimeout(pairingTimer);pairingTimer=null;
+ if(!pairingEndsAt||deviceApproved)return;
+ const left=pairingEndsAt-Date.now(),code=document.getElementById('pairing-code'),label=document.getElementById('pairing-time');
+ if(left<=0){clearPairing();if(code)code.textContent='';if(label)label.textContent='Koden har gått ut. Hämtar en ny kod…';registrationStarted=false;void registerDevice().then(()=>refresh());return}
+ const seconds=Math.ceil(left/1000);if(label)label.textContent='Koden gäller i '+Math.floor(seconds/60)+' min '+String(seconds%60).padStart(2,'0')+' sek. En ny kod hämtas automatiskt när den går ut.';
+ pairingTimer=setTimeout(pairingTick,Math.min(1000,left));
+}
 async function registerDevice(){
- const panel=document.getElementById('registration');registrationStarted=true;try{const response=await fetch('/api/display/enroll?shelter='+encodeURIComponent(home),{method:'POST',headers:{'Content-Type':'application/json','X-Display-Key':key},credentials:'same-origin',cache:'no-store',body:'{}'}),data=await response.json();if(!response.ok)throw Error(data.error||'Registreringen kunde inte startas.');deviceApproved=data.approved;panel.hidden=data.approved;if(!data.approved){panel.innerHTML=`<h2>Godkänn den här visningsdatorn</h2><p>Be superadmin öppna Administration → Visningsskärm för schemat och godkänna denna kod:</p><p class="pairing-code">${esc(data.pairing_code)}</p><p>Du kan godkänna webbläsaren igen med samma visningslänk. Koden gäller i tio minuter. Kontrollera att koden är samma på den dator som ska stå på katthemmet. Ingen schemainformation visas före godkännandet.</p><button id="renew-pairing">Hämta aktuell registreringskod</button>`;document.getElementById('renew-pairing').onclick=async()=>{await registerDevice();void refresh()}}return true}catch(error){panel.hidden=false;panel.textContent=error.message;const retry=document.createElement('button');retry.type='button';retry.textContent='Försök registrera igen';retry.onclick=async()=>{retry.disabled=true;await registerDevice();void refresh()};panel.append(retry);status.textContent=error.message;return false}
+ if(registrationBusy)return true;
+ registrationBusy=true;registrationStarted=true;clearPairing();
+ const panel=document.getElementById('registration'),started=Date.now(),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  const response=await fetch('/api/display/enroll?shelter='+encodeURIComponent(home),{method:'POST',headers:{'Content-Type':'application/json','X-Display-Key':key},credentials:'same-origin',cache:'no-store',body:'{}',signal:controller.signal}),data=await response.json();
+  if(!response.ok)throw Error(data.error||'Registreringen kunde inte startas.');
+  deviceApproved=data.approved;panel.hidden=data.approved;
+  if(!data.approved){
+   const remaining=Number.isFinite(data.pairing_remaining_ms)?data.pairing_remaining_ms:data.pairing_expires-Date.now(),left=Math.max(0,Math.min(600000,remaining)-Math.max(0,Date.now()-started));
+   if(!Number.isFinite(left)||!left){panel.textContent='Koden hann gå ut. Hämtar en ny kod…';registrationStarted=false;setTimeout(()=>void refresh(),1000);return false}
+   panel.innerHTML=`<h2>Godkänn den här visningsdatorn</h2>${data.shelter_name?`<p><strong>Katthem: ${esc(data.shelter_name)}</strong></p>`:''}<p>Be superadmin öppna Administration → Visningsskärm för schemat för samma katthem och godkänna denna kod:</p><p class="pairing-code" id="pairing-code">${esc(data.pairing_code)}</p><p id="pairing-time" role="timer"></p><p>Du kan godkänna webbläsaren igen med samma visningslänk. Kontrollera koden på skärmen när du matar in den. Ingen schemainformation visas före godkännandet.</p><button id="renew-pairing">Hämta aktuell registreringskod</button>`;
+   pairingEndsAt=Date.now()+left;pairingTick();
+   document.getElementById('renew-pairing').onclick=async()=>{await registerDevice();void refresh()};
+  }else clearPairing();
+  return true;
+ }catch(error){
+  clearPairing();registrationStarted=false;panel.hidden=false;panel.textContent=error.name==='AbortError'?'Svaret dröjer. Försöker hämta en aktuell kod igen.':error.message;
+  const retry=document.createElement('button');retry.type='button';retry.textContent='Försök registrera igen';retry.onclick=async()=>{retry.disabled=true;await registerDevice();void refresh()};panel.append(retry);status.textContent=panel.textContent;return false;
+ }finally{clearTimeout(timeout);registrationBusy=false}
 }
 async function refresh(){if(pending||checkinBusy)return;if(!(home&&/^[a-f0-9]{64}$/.test(key))&&!/^[A-Za-z0-9_-]{43}$/.test(key)){status.textContent='Öppna katthemmets sparade visningslänk, inklusive nyckeln efter #.';return}pending=true;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try{const response=await fetch('/api/display?shelter='+encodeURIComponent(home)+(profileRevision===null?'':'&profile='+profileRevision)+(latestSchedule?.schedule_revision?'&schedule_revision='+encodeURIComponent(latestSchedule.schedule_revision):''),{headers:{'X-Display-Key':key},credentials:'same-origin',cache:'no-store',signal:controller.signal});if([401,403,404].includes(response.status)){clearSchedule();clearPresence();if(profileRevision!==null)applyDisplayBranding(null);lastSuccess=0;const error=await response.json();if(error.code==='DEVICE_REQUIRED'){if(!registrationStarted||deviceApproved){deviceApproved=false;if(!await registerDevice())return}if(document.getElementById('renew-pairing'))status.textContent='Väntar på att superadmin godkänner den här webbläsaren.';return}document.getElementById('registration').hidden=true;throw Error(error.error||'Visningslänken är ogiltig eller återkallad. Be en admin om en ny länk.')}if(!response.ok)throw Error('Schemat kan inte hämtas just nu.');const data=await response.json();if(!data.days){
+ try{const response=await fetch('/api/display?shelter='+encodeURIComponent(home)+(profileRevision===null?'':'&profile='+profileRevision)+(latestSchedule?.schedule_revision?'&schedule_revision='+encodeURIComponent(latestSchedule.schedule_revision):''),{headers:{'X-Display-Key':key},credentials:'same-origin',cache:'no-store',signal:controller.signal});if([401,403,404].includes(response.status)){clearSchedule();clearPresence();if(profileRevision!==null)applyDisplayBranding(null);lastSuccess=0;const error=await response.json();if(error.code==='DEVICE_REQUIRED'){if(!registrationStarted||deviceApproved||pairingEndsAt&&Date.now()>=pairingEndsAt){deviceApproved=false;if(!await registerDevice())return}if(document.getElementById('renew-pairing'))status.textContent='Väntar på att superadmin godkänner den här webbläsaren.';return}clearPairing();document.getElementById('registration').hidden=true;throw Error(error.error||'Visningslänken är ogiltig eller återkallad. Be en admin om en ny länk.')}if(!response.ok)throw Error('Schemat kan inte hämtas just nu.');const data=await response.json();if(!data.days){
   if(!latestSchedule||!data.schedule_revision||data.schedule_revision!==latestSchedule.schedule_revision)throw Error('Schemat kan inte hämtas just nu.');
   data.days=latestSchedule.days;
- }deviceApproved=Boolean(data.device_registered);document.getElementById('registration').hidden=deviceApproved||!data.security_enabled&&!registrationVisible;document.getElementById('register-device').hidden=deviceApproved||data.security_enabled;render(data);lastSuccess=Date.now();status.textContent=data.presence?'Uppdateras automatiskt. QR-koden byts varje minut.':'Uppdateras automatiskt.';status.className='';}
+ }deviceApproved=Boolean(data.device_registered);if(deviceApproved)clearPairing();document.getElementById('registration').hidden=deviceApproved||!data.security_enabled&&!registrationVisible;document.getElementById('register-device').hidden=deviceApproved||data.security_enabled;render(data);lastSuccess=Date.now();status.textContent=data.presence?'Uppdateras automatiskt. QR-koden byts varje minut.':'Uppdateras automatiskt.';status.className='';}
  catch(error){if(!lastSuccess||Date.now()-lastSuccess>=120000){clearSchedule();clearPresence();if(profileRevision!==null)applyDisplayBranding(null);document.getElementById('updated').textContent='';document.getElementById('shelter').textContent='Veckoschema';document.getElementById('period').textContent='';status.textContent=lastSuccess?'Schemat är dolt eftersom uppdateringen har uteblivit. Kontrollerar anslutningen automatiskt.':error.message}else status.textContent='Anslutningen är bruten. Visar senast hämtade schema och försöker igen.';status.className='error';}
  finally{clearTimeout(timer);pending=false}
 }
 document.getElementById('register-device').onclick=async()=>{registrationVisible=true;await registerDevice();void refresh()};
 document.getElementById('fullscreen').onclick=()=>{if(document.fullscreenElement)void document.exitFullscreen();else void document.documentElement.requestFullscreen().catch(()=>{status.textContent='Helskärm stöds inte i den här webbläsaren.'})};
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden){if(pairingEndsAt)pairingTick();void refresh()}});
 void refresh();setInterval(()=>void refresh(),5000);

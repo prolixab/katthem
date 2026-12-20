@@ -70,7 +70,12 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   assert.deepEqual(await(await call('users/3?response=compact','PATCH',{green:false},board.cookie)).json(),{id:3,green_manual:false,green:false,slots:[]});
   const securityFields={enabled:true,revision:1,device_revision:0};assert.equal((await call('portal/display/security','PUT',securityFields,board.cookie)).status,403);assert.equal((await call('portal/display/security','PUT',securityFields,vol.cookie)).status,403);assert.equal((await call('portal/display/security','PUT',securityFields,sa.cookie)).status,200);
   assert.equal((await displayGet()).status,403);await approveDevice(displayKey);assert.equal((await fetch(base+'/api/display?shelter=huskvarna',{headers:{'X-Display-Key':displayKey}})).status,403);
-  const visible=await displayGet();assert.equal(visible.status,200);assert.equal(visible.headers.get('cache-control'),'no-store');assert.equal(visible.headers.get('set-cookie'),null);const viewOnly=await visible.json();assert.equal(viewOnly.days.length,7);assert.equal(viewOnly.show_names,false);assert.equal(viewOnly.presence,null);for(const field of ['user','users','bookings','door_code','members','contacts','news'])assert.equal(viewOnly[field],undefined);assert.equal(viewOnly.branding.primary,'#244e43');
+  const firstScreenCookie=displayCookie;displayCookie='';await approveDevice(displayKey);const secondScreenCookie=displayCookie;
+  assert.notEqual(firstScreenCookie,secondScreenCookie);
+  assert.equal((await fetch(base+'/api/display?shelter=huskvarna',{headers:{'X-Display-Key':displayKey,cookie:firstScreenCookie}})).status,200);
+  const screenConfig=await(await call('portal/display','GET',null,sa.cookie)).json();assert.equal(screenConfig.devices.length,2);
+  assert.equal((await call('portal/display/device','DELETE',{revision:screenConfig.revision,device_revision:screenConfig.device_revision,device_id:screenConfig.devices[0].id},board.cookie)).status,403);
+  const visible=await displayGet();assert.equal(visible.status,200);assert.equal(visible.headers.get('cache-control'),'no-store');assert.match(visible.headers.get('set-cookie'),/Max-Age=31536000/);assert.match(visible.headers.get('set-cookie'),/Expires=/);assert.match(visible.headers.get('set-cookie'),/HttpOnly/);const viewOnly=await visible.json();assert.equal(viewOnly.days.length,7);assert.equal(viewOnly.show_names,false);assert.equal(viewOnly.presence,null);for(const field of ['user','users','bookings','door_code','members','contacts','news'])assert.equal(viewOnly[field],undefined);assert.equal(viewOnly.branding.primary,'#244e43');
   assert.match(viewOnly.schedule_revision,/^[a-f0-9]{64}$/);
   const unchangedUrl=base+'/api/display?shelter=huskvarna&schedule_revision='+viewOnly.schedule_revision;
   const unchangedDisplay=await(await fetch(unchangedUrl,{headers:{'X-Display-Key':displayKey,cookie:displayCookie}})).json();
@@ -348,6 +353,12 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   assert.equal((await call('portal/manage/backups','GET',null,sameEmail.cookie)).status,403);assert.equal((await call('portal/manage/backups','POST',{},newHomeLogin.cookie)).status,403);
   const copyResponse=await call('portal/manage/backups','POST',{},sa.cookie);assert.equal(copyResponse.status,200,await copyResponse.clone().text());const copy=await copyResponse.json();assert.ok(copy.verified_at);
   const backupStatus=await(await call('portal/manage/backups','GET',null,sa.cookie)).json();assert.equal(backupStatus.copies.length,1);assert.ok(backupStatus.last_success);assert.equal(backupStatus.automatic_enabled,false);
+  assert.equal(backupStatus.delivery.enabled,false);
+  for(const route of ['portal/manage/backups/mail/key','portal/manage/backups/mail/send'])assert.equal((await call(route,route.endsWith('/send')?'POST':'GET',route.endsWith('/send')?{}:null,sameEmail.cookie)).status,403);
+  const recoveryKey=await call('portal/manage/backups/mail/key','GET',null,sa.cookie);assert.equal(recoveryKey.status,200);assert.equal(recoveryKey.headers.get('cache-control'),'no-store');assert.match((await recoveryKey.text()).trim(),/^[a-f0-9]{64}$/);
+  assert.equal((await call('portal/manage/backups/mail','PUT',{enabled:true,home:'huskvarna',revision:0,key_saved:false},sa.cookie)).status,400);
+  assert.equal((await call('portal/manage/backups/mail','PUT',{enabled:false,home:'huskvarna',revision:0,key_saved:false},sa.cookie)).status,200);
+  assert.equal((await call('portal/manage/backups/mail','PUT',{enabled:false,home:'huskvarna',revision:0,key_saved:false},sa.cookie)).status,409);
   assert.equal((await call('portal/manage/backups/verify','POST',{id:copy.id},sa.cookie)).status,200);assert.equal((await call('portal/manage/backups/verify','POST',{id:'../invalid'},sa.cookie)).status,404);
   const downloadRoute='portal/manage/backups/'+copy.id+'/download';assert.equal((await call(downloadRoute)).status,401);assert.equal((await call(downloadRoute,'GET',null,sameEmail.cookie)).status,403);assert.equal((await call(downloadRoute,'GET',null,newHomeLogin.cookie)).status,403);
   assert.equal((await call('portal/manage/backups/backup-0000000000000-000000000000/download','GET',null,sa.cookie)).status,404);
@@ -357,12 +368,12 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
 
   // The age rule follows the source account without copying its private birth date to the shadow.
   const agePersonResponse=await call('users','POST',{name:'Ung med åtkomst',email:'young-cross@example.se',password},sa.cookie,'huskvarna');assert.equal(agePersonResponse.status,200);const agePerson=(await agePersonResponse.json()).users.find(u=>u.email==='young-cross@example.se');
-  const ageSource=new DatabaseSync(path.join(dir,'katthem.sqlite'));try{ageSource.prepare('UPDATE member_profiles SET birth_date=? WHERE user_id=?').run(String(new Date().getFullYear()-16)+'-01-01',agePerson.id)}finally{ageSource.close()}
+  const ageSource=new DatabaseSync(path.join(dir,'katthem.sqlite'));ageSource.exec('PRAGMA busy_timeout=5000');try{ageSource.prepare('UPDATE member_profiles SET birth_date=? WHERE user_id=?').run(String(new Date().getFullYear()-16)+'-01-01',agePerson.id)}finally{ageSource.close()}
   assert.equal((await call('portal/manage/grants','POST',{source:'huskvarna',user_id:agePerson.id,target:b,role:'volunteer',enabled:true},sa.cookie)).status,200);
   const ageRegistry=new DatabaseSync(path.join(dir,'shelters.sqlite'));const ageShadow=ageRegistry.prepare('SELECT local_id FROM shadows WHERE source=? AND user_id=? AND target=?').get('huskvarna',agePerson.id,b);ageRegistry.close();assert.ok(ageShadow);
   const crossState=await(await call('state','GET',null,sa.cookie,b)).json(),crossSlot=crossState.slots.find(s=>!s.cancelled&&new Date(s.date+'T'+s.start)>new Date()&&!s.booked);assert.ok(crossSlot);assert.equal(crossState.members.find(m=>m.user_id===ageShadow.local_id).birth_date,String(new Date().getFullYear()-16)+'-01-01');
   const crossBlocked=await call('bookings','POST',{slotId:crossSlot.id,userId:ageShadow.local_id},sa.cookie,b);assert.equal(crossBlocked.status,409);assert.equal((await crossBlocked.json()).code,'ADULT_REQUIRED');
-  const ageTarget=new DatabaseSync(path.join(dir,'shelters',b,'katthem.sqlite'));try{ageTarget.prepare("UPDATE member_profiles SET birth_date='1980-01-01' WHERE user_id=?").run(ageShadow.local_id)}finally{ageTarget.close()}
+  const ageTarget=new DatabaseSync(path.join(dir,'shelters',b,'katthem.sqlite'));ageTarget.exec('PRAGMA busy_timeout=5000');try{ageTarget.prepare("UPDATE member_profiles SET birth_date='1980-01-01' WHERE user_id=?").run(ageShadow.local_id)}finally{ageTarget.close()}
   assert.equal((await call('bookings','POST',{slotId:crossSlot.id,userId:ageShadow.local_id},sa.cookie,b)).status,409);
   const registry=new DatabaseSync(path.join(dir,'shelters.sqlite'));assert.equal(registry.prepare('SELECT COUNT(*) n FROM shelters').get().n,3);registry.close();
  }finally{if(portal)await portal.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
