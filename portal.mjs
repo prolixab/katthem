@@ -267,6 +267,9 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     }
     if(route==='homes'&&req.method==='GET')return send(houses().map(h=>({id:h.id,name:h.name})));
     if(route==='interest/info'&&req.method==='GET')return send(await community.interestInfo(url.searchParams.get('token'),url.searchParams.get('shelter')));
+    if(route==='interest/attendance'&&req.method==='GET')return send(await community.attendanceInfo(url.searchParams.get('token')));
+    if(route==='interest/attendance/cancel'&&req.method==='POST')return send(await community.cancelAttendance(fields));
+    if(route==='interest/attendance'&&req.method==='POST')return send(await community.confirmAttendance(fields));
     if(route==='interest/request'&&req.method==='POST')return send(await community.requestInterest(fields));
     if(route==='interest/cancel'&&req.method==='POST')return send(community.cancelInterest(fields.token));
     if(route==='login/request'&&req.method==='POST')return send(await community.requestActivity(fields));
