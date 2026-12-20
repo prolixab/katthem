@@ -128,3 +128,9 @@ test('Veckobyte: fel behåller sparade pass och Uppdatera nu kan försöka igen'
 test('Grön avbokningsnotis: endast admins, säkra passuppgifter och försvinner med tom lista',()=>{
  const source=appSource.split('\n').find(line=>line.startsWith('function greenCancellationPanel()')),context=vm.createContext({state:{user:{role:'volunteer'},green_cancellation_alerts:[{id:'shared-3',title:'<Event>',date:'2030-01-03',start:'10:00',end:'12:00'}]},isAdmin:u=>['admin','superadmin'].includes(u.role),esc:s=>String(s??'').replace(/</g,'&lt;').replace(/>/g,'&gt;')});vm.runInContext(source,context);assert.equal(vm.runInContext('greenCancellationPanel()',context),'');context.state.user.role='admin';const html=vm.runInContext('greenCancellationPanel()',context);assert.match(html,/data-slot="shared-3"/);assert.match(html,/&lt;Event&gt;/);assert.match(html,/Grönmarkerad behövs/);context.state.green_cancellation_alerts=[];assert.equal(vm.runInContext('greenCancellationPanel()',context),'');
 });
+
+test('Veckorader håller samma starttid i linje även med extra eller samtidiga pass',()=>{
+ const source=scheduleSource.slice(scheduleSource.indexOf('function scheduleRows('),scheduleSource.indexOf('function schedulePage('));
+ const rows=vm.runInNewContext(source+'\nscheduleRows([[{start:"08:00"},{start:"16:00"}],[{start:"08:00"},{start:"11:00"},{start:"16:00"},{start:"16:00"}],[],[{start:"16:00"}]])');
+ assert.equal(JSON.stringify(rows),JSON.stringify({count:4,byDay:[[1,3],[1,2,3,4],[],[3]]}));
+});

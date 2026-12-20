@@ -60,7 +60,41 @@ function bindInterestImport(){
  });
 }
 function coordinatorView(data){const managed=data.events.filter(e=>e.can_manage);root.innerHTML=`<h1>Aktiviteter</h1><p>Här ser du katthemmets aktiviteter och deltagare från aktivitetsgruppen. Du hanterar tilldelade gemensamma event enligt ditt eventansvar. Intresseanmälningar och konto- och modulbehörigheter hanteras av admin och SA.</p><div class="grid">${data.events.map(e=>`<section class="card"><h2>${esc(e.title)}</h2><p>${esc(e.date)} · ${esc(e.start)}–${esc(e.end)}</p><p>${esc(e.note)}</p><p>${e.cancelled?'Inställd':e.booked+' anmälda'}</p><p>${e.can_manage?'Du har eventansvar':'Visning och egen bokning enligt ordinarie rättigheter'}</p>${options.openEvent?`<button data-open-activity="${esc(e.key)}">Visa aktivitet</button>`:''}<h3>Aktivitetsgruppen</h3>${data.bookings.filter(b=>b.event_key===e.key).map(b=>`<p>${esc(b.name)} ${b.can_manage&&!e.cancelled?`<button data-coord-cancel="${esc(b.account_id)}" data-key="${esc(e.key)}">Avboka</button>`:''}</p>`).join('')||'<p class="small">Inga aktivitetspersoner bokade.</p>'}</section>`).join('')||'<p>Inga kommande aktiviteter.</p>'}</div>${managed.length?`<h2>Inbjudan till tilldelat event</h2><form id="coordinator-invite"><label>Aktivitet<select name="scope">${managed.map(e=>`<option value="${esc(e.key)}">${esc(e.title+' · '+e.date)}</option>`).join('')}</select></label><button type="submit">Skapa eller byt inbjudningslänk</button></form>`:''}${data.links.map(l=>{const url=location.origin+'/aktiviteter#'+new URLSearchParams({token:l.token,home:selectedHome});return `<section class="card"><h2>${esc(data.events.find(e=>e.key===l.scope)?.title||'Aktivitet')}</h2><label>Inbjudningslänk<input readonly value="${esc(url)}"></label>${window.PortalShortLinks?.button(url,'Aktivitetsinbjudan',selectedHome)||''}</section>`}).join('')}`;window.PortalShortLinks?.bind(root);bindInterestImport();action('[data-open-activity]',b=>options.openEvent(b.dataset.openActivity));action('[data-coord-cancel]',async b=>{await adminApi('/bookings','DELETE',{account_id:b.dataset.coordCancel,event_key:b.dataset.key});await admin()});if(root.querySelector('#coordinator-invite'))on(root.querySelector('#coordinator-invite'),async p=>{await adminApi('/links','POST',{kind:'activity',scope:p.scope});await admin()})}
-async function statistics(){const data=await api('/api/statistics'),cancellations={started_at:data.started_at},rows=data.rows;root.innerHTML=`${options.embedded?'':'<a href="/">← Portalen</a>'}<h1>Statistik · ${esc(data.shelter)}</h1><p>Passerade, ej inställda bokningar räknas som genomförda enligt portalens passräkning. Detta är inte bevis på incheckning eller arbetad tid. Event räknas som aktivitet; de ger inte meriter till grönmarkering.</p><p class="notice">Bokningsregistreringar visar lyckade nya bokningar de senaste tolv månaderna, från ${esc(date(data.booking_started_at))}. Avbokade bokningar ingår i denna räknare; återbokning räknas på nytt. Äldre registreringar kan inte återskapas. Bokade nu visar kvarvarande kommande/pågående bokningar. Avbokningar gäller senaste tolv månaderna och börjar räknas ${cancellations.started_at?esc(date(cancellations.started_at)):'vid aktivering'}. Historiska avbokningar kan inte återskapas. Via ansvarig omfattar admin, samordnare och eventansvarig.</p><label>Sök person<input id="search" type="search"></label><div class="table"><table><thead><tr><th>Person</th><th>Genomförda pass</th><th>Bokningsregistreringar</th><th>Bokade nu</th><th>Avbokat själv</th><th>Avbokat via ansvarig</th></tr></thead><tbody>${rows.map(r=>`<tr data-person="${esc(r.name.toLocaleLowerCase('sv-SE'))}"><td>${esc(r.name)}</td><td>${r.completed}</td><td>${r.bookings_created}</td><td>${r.booked}</td><td>${r.self}</td><td>${r.admin}</td></tr>`).join('')}</tbody></table></div>`;root.querySelector('#search').oninput=e=>root.querySelectorAll('[data-person]').forEach(r=>r.hidden=!r.dataset.person.includes(e.target.value.toLocaleLowerCase('sv-SE')))}
+async function statistics(){
+ const data=await api('/api/statistics'),cancellations={started_at:data.started_at};
+ const columns=[['name','Person'],['completed','Genomförda pass'],['bookings_created','Bokningsregistreringar'],['booked','Bokade nu'],['self','Avbokat själv'],['admin','Avbokat via ansvarig']];
+ const collator=new Intl.Collator('sv-SE',{sensitivity:'base',numeric:true});
+ let sortKey='name',descending=false,search='';
+ function sortedRows(){
+  const direction=descending?-1:1;
+  return data.rows.filter(row=>row.name.toLocaleLowerCase('sv-SE').includes(search)).sort((a,b)=>{
+   const difference=sortKey==='name'?collator.compare(a.name,b.name):a[sortKey]-b[sortKey];
+   return direction*difference||collator.compare(a.name,b.name)||a.id-b.id;
+  });
+ }
+ function renderRows(){
+  return sortedRows().map(r=>`<tr><td>${esc(r.name)}</td><td>${r.completed}</td><td>${r.bookings_created}</td><td>${r.booked}</td><td>${r.self}</td><td>${r.admin}</td></tr>`).join('')||'<tr><td colspan="6">Inga personer matchar sökningen.</td></tr>';
+ }
+ root.innerHTML=`${options.embedded?'':'<a href="/">← Portalen</a>'}<h1>Statistik · ${esc(data.shelter)}</h1><p>Passerade, ej inställda bokningar räknas som genomförda enligt portalens passräkning. Detta är inte bevis på incheckning eller arbetad tid. Event räknas som aktivitet; de ger inte meriter till grönmarkering.</p><p class="notice">Bokningsregistreringar visar lyckade nya bokningar de senaste tolv månaderna, från ${esc(date(data.booking_started_at))}. Avbokade bokningar ingår i denna räknare; återbokning räknas på nytt. Äldre registreringar kan inte återskapas. Bokade nu visar kvarvarande kommande/pågående bokningar. Avbokningar gäller senaste tolv månaderna och börjar räknas ${cancellations.started_at?esc(date(cancellations.started_at)):'vid aktivering'}. Historiska avbokningar kan inte återskapas. Via ansvarig omfattar admin, samordnare och eventansvarig.</p><label>Sök person<input id="search" type="search"></label><p class="small">Klicka på en kolumnrubrik för att sortera. Klicka igen för att vända ordningen.</p><div class="table"><table class="volunteer-statistics"><thead><tr>${columns.map(([key,label])=>`<th scope="col" aria-sort="${key===sortKey?'ascending':'none'}"><button type="button" class="statistics-sort" data-statistics-sort="${key}">${label} <span aria-hidden="true">${key===sortKey?'↑':'↕'}</span></button></th>`).join('')}</tr></thead><tbody>${renderRows()}</tbody></table></div>`;
+ const body=root.querySelector('tbody');
+ root.querySelector('#search').oninput=e=>{
+  search=e.target.value.trim().toLocaleLowerCase('sv-SE');
+  body.innerHTML=renderRows();
+ };
+ const buttons=root.querySelectorAll('[data-statistics-sort]');
+ buttons.forEach(button=>button.onclick=()=>{
+  const key=button.dataset.statisticsSort;
+  descending=key===sortKey?!descending:key!=='name';
+  sortKey=key;
+  for(const control of buttons){
+   const selected=control.dataset.statisticsSort===sortKey;
+   control.closest('th').setAttribute('aria-sort',selected?(descending?'descending':'ascending'):'none');
+   control.querySelector('span').textContent=selected?(descending?'↓':'↑'):'↕';
+  }
+  body.innerHTML=renderRows();
+ });
+}
+
 return (async()=>{try{if(options.view==='interest'||!options.view&&location.pathname==='/intresse')await interest();else if(options.view==='community-admin'||!options.view&&location.pathname==='/community-admin')await admin();else if(options.view==='statistics'||!options.view&&location.pathname==='/statistik')await statistics();else await activity()}catch(e){root.innerHTML='<h1>Sidan kunde inte öppnas</h1><p>Kontrollera länken eller <a href="/">logga in i portalen</a> om du är administratör.</p>';message(e.message)}})();
 
 };

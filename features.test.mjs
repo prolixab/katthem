@@ -293,6 +293,17 @@ test('Bokstavssektioner följer sökning och återställs när sökningen rensas
  runInNewContext("filterMembers('saknas')",context);assert.equal(empty.hidden,false);assert.ok(groups.every(g=>g.hidden));
  runInNewContext("filterMembers('')",context);assert.ok(groups.every(g=>!g.hidden));assert.ok(buttons.every(b=>!b.disabled));assert.equal(empty.hidden,true);
  context.state.members=[{id:1,user_id:1},{id:2,user_id:2}];context.state.users=[{id:1,active:1,green:false,green_qualifying_shifts:9,engagement:{introduction_completed:true}},{id:2,active:1,green:true,green_qualifying_shifts:8,engagement:{introduction_completed:false}}];context.volunteerFilter='introduction';runInNewContext("filterMembers('')",context);assert.deepEqual(cards.map(c=>c.hidden),[false,true]);context.state.users[1].engagement.introduction_completed=true;runInNewContext("filterMembers('')",context);assert.deepEqual(cards.map(c=>c.hidden),[false,true]);context.state.users[1].green=false;runInNewContext("filterMembers('')",context);assert.ok(cards.every(c=>!c.hidden));context.state.users[1].green_qualifying_shifts=10;runInNewContext("filterMembers('')",context);assert.deepEqual(cards.map(c=>c.hidden),[false,false]);
+ context.volunteerFilter='temporary-checklist';
+ context.state.users[0].checklist_progress={temporarily_approved:2};
+ context.state.users[1].checklist_progress={temporarily_approved:0};
+ runInNewContext("filterMembers('')",context);
+ assert.deepEqual(cards.map(c=>c.hidden),[false,true]);
+ runInNewContext("filterMembers('bo')",context);
+ assert.ok(cards.every(c=>c.hidden));
+ context.state.users[0].checklist_progress.temporarily_approved=0;
+ runInNewContext("filterMembers('')",context);
+ assert.ok(cards.every(c=>c.hidden));
+
 
 });
 

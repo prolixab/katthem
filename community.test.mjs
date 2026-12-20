@@ -117,3 +117,33 @@ test('Intresselistan: välj alla, enstaka, mejltyp och avbrutet utskick',async()
  const selectors={'#interest-select-all':all,'#interest-selected-count':count,'#interest-manual-mail':manual,'#interest-standard-mail':standard,'button[type=submit]':button,'#interest-mail-status':result},form={elements:{mode,subject,text},querySelector:s=>selectors[s],querySelectorAll:()=>rows},source=readFileSync(new URL('./public/community.js',import.meta.url),'utf8'),context=vm.createContext({root:{querySelector:()=>form},selectedHome:'a',on:(form,fn)=>submit=fn,confirm:()=>confirmed,message(){},adminApi:async(url,method,p)=>{sends++;payload=p;return {sent:p.ids.length,failed:0}}});
  vm.runInContext(source.slice(source.indexOf('function bindInterestMail(){'),source.indexOf('function bindInterestImport(){')),context);vm.runInContext('bindInterestMail()',context);assert.equal(button.disabled,true);assert.equal(manual.hidden,true);assert.equal(subject.required,false);all.checked=true;all.events.change();assert.ok(rows.every(r=>r.checked));assert.equal(count.textContent,'2 av 2 valda');rows[0].checked=false;rows[0].events.change();assert.equal(all.indeterminate,true);assert.equal(count.textContent,'1 av 2 valda');await submit({mode:'standard'});assert.equal(sends,0);confirmed=true;await submit({mode:'standard'});assert.equal(sends,1);assert.deepEqual([...payload.ids],['two']);assert.equal(payload.mode,'standard');assert.equal(payload.subject,undefined);mode.value='manual';mode.events.change();assert.equal(manual.hidden,false);assert.equal(subject.required,true);assert.equal(text.required,true);await submit({mode:'manual',subject:'Hej',text:'Text'});assert.equal(payload.subject,'Hej');assert.equal(payload.text,'Text');
 });
+
+test('Volontärstatistik: alla kolumner kan sorteras i båda riktningarna tillsammans med sökning',async()=>{
+ const rows=[{id:1,name:'Åsa',completed:2,bookings_created:7,booked:4,self:0,admin:5},{id:2,name:'Anna',completed:10,bookings_created:1,booked:3,self:9,admin:0},{id:3,name:'Bo',completed:6,bookings_created:4,booked:1,self:3,admin:2}];
+ const body={},search={},buttons=['name','completed','bookings_created','booked','self','admin'].map(key=>{
+  const header={setAttribute(name,value){this[name]=value}},icon={};
+  return {dataset:{statisticsSort:key},closest:()=>header,querySelector:()=>icon};
+ });
+ const root={innerHTML:'',classList:{add(){}},querySelector:selector=>selector==='tbody'?body:search,querySelectorAll:()=>buttons};
+ const context={window:{},document:{querySelector:()=>null},location:{hash:''},URLSearchParams,Date,fetch:async()=>({ok:true,json:async()=>({shelter:'Testhem',rows,booking_started_at:1})})};
+ vm.createContext(context);
+ vm.runInContext(readFileSync(new URL('./public/community.js',import.meta.url),'utf8'),context);
+ await context.window.mountCommunity({root,status:{textContent:''},view:'statistics',embedded:true});
+ const names=()=>[...body.innerHTML.matchAll(/<tr><td>([^<]+)<\/td>/g)].map(match=>match[1]);
+ for(const button of buttons.slice(1)){
+  const key=button.dataset.statisticsSort;
+  const expected=[...rows].sort((a,b)=>b[key]-a[key]).map(row=>row.name);
+  button.onclick();
+  assert.deepEqual(names(),expected);
+  assert.equal(button.closest()['aria-sort'],'descending');
+  button.onclick();
+  assert.deepEqual(names(),expected.reverse());
+  assert.equal(button.closest()['aria-sort'],'ascending');
+ }
+ buttons[0].onclick();
+ assert.deepEqual(names(),['Anna','Bo','Åsa']);
+ search.oninput({target:{value:'åsa'}});
+ assert.deepEqual(names(),['Åsa']);
+ buttons[1].onclick();
+ assert.deepEqual(names(),['Åsa']);
+});

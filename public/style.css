@@ -284,3 +284,15 @@ form [hidden]{display:none}
 /* Shared interaction states across portal views and public forms. */
 :where(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--green);outline-offset:3px}
 .registration-page input:is([type=checkbox],[type=radio]){accent-color:var(--green)}
+
+/* Share time rows on wide screens while keeping each day together on smaller screens. */
+@supports (grid-template-rows: subgrid){
+ @media (min-width:1200px){
+  .week-grid:not(.calendar-list){grid-template-rows:auto repeat(var(--shift-rows,1),auto)}
+  .week-grid:not(.calendar-list)>section{display:grid;grid-template-rows:subgrid;grid-row:1 / -1;min-width:0}
+  .week-grid:not(.calendar-list) .day-slots{display:grid;grid-template-rows:subgrid;grid-row:2 / -1}
+  .week-grid:not(.calendar-list) .slot{grid-row:var(--shift-row,auto);margin:0}
+  .week-grid:not(.calendar-list) .slot [data-slot]{margin-top:auto}
+ }
+}
+.slot.staffing-shortage .spots,.staffing-shortage-label{color:#855019;font-weight:600}

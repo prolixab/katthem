@@ -173,6 +173,8 @@ Styrelse/admin och superadmin kan lägga till **Extra information** på vanliga 
 
 Överlappande bokningar tillåts efter uttrycklig bekräftelse, exempelvis morgonpass 08–12 och öppet hus 11–15. Detta gäller både egen bokning, bokning åt någon annan och flytt av ett bokat pass. API kräver `confirmOverlap: true` efter varningen. Bekräftelsen för minst sju deltagare är separat och båda kan behövas. Samma person kan fortfarande bara boka samma pass en gång.
 
+På breda skärmar ligger pass med samma starttid på samma rad i veckovyn. Bemanningsbehov längre fram visas med orange text på passkortet.
+
 Framtida pass inom de närmaste sju dagarna markeras röda i schemat om färre än två är anmälda. Inställda och redan påbörjade pass undantas. Röd markering har företräde framför tidsfärgen och bokningsbakgrunden; texten Du är bokad visar fortfarande egen bokning.
 
 Introduktionsavsnittet har tagits bort från Praktisk information och redigeringsformuläret i väntan på eventuell checklista för nya volontärer. Adress och rollanpassad portalmanual finns kvar. Ingen checklista är införd.
@@ -655,6 +657,8 @@ Superadmin kan välja gemensam sparning i Grafisk profil, Moduler → Närvarobe
 
 Startsidan visar samma kattbild i WebP. Webbläsaren väljer mellan 480 och 960 pixlars bredd utifrån visningsytan och skärmens pixeltäthet. Originalbilden i PNG finns kvar. Visningsskärmen hämtar fortfarande aktuella uppgifter var femte sekund och ritar om passkorten när deras innehåll eller möjlighet till incheckning ändras. QR-kodens giltighet och kontrollen av visningslänken fungerar som tidigare.
 
+Under Volontärer → Filtrera finns valet **Tillfälligt godkända checklistpunkter**. Det visar profiler i valt katthem där minst en okryssad checklistpunkt för tillfället uppfylls genom ett administrativt godkännande.
+
 ## Alfabetisk volontärlista
 
 Admin och superadmin ser volontärlistan uppdelad efter förnamnets första bokstav. Sektionerna följer svensk bokstavsordning med Å, Ä och Ö sist. Varje rubrik visar antalet personer i det aktuella sök- och filterurvalet. Namn inom sektionen sorteras också på svenska. Namn som börjar med andra tecken samlas under #. Accenter som É samlas under grundbokstaven E, medan Å, Ä och Ö är egna sektioner.
@@ -1013,6 +1017,8 @@ Admin/SA hittar **Aktiviteter och intresse** och **Statistik** i menyn. Aktivite
 Admin tilldelar namn/e-post och omfattning (hem eller en händelse). Händelseinbjudningar kan delas som länk/QR. Befintliga volontäradresser får inte logga in denna väg. Sexsiffrig engångskod skickas via hemmets e-postinställningar, gäller högst 15 minuter, högst fem försök, kan bara användas en gång; separat HttpOnly-session varar åtta timmar. Återkallad åtkomst släcker sessionerna. Stängd inbjudan hindrar nya tilldelningar men tar inte bort befintliga. Externa deltagare räknas mot eventets deltagartak, aldrig som grönmarkerade eller som myndiga för andra. Ändringar serialiseras vid gatewayen för att skydda deltagartaket mellan lokala och centrala databaser.
 
 `/intresse#token=…` är en annan sida än nyregistreringen. Namn, telefon, e-post och födelseår samlas för närmast kommande introduktionstillfälle i valt hem, efter verifiering av e-post. Deadline visas i formulär och bekräftelse. Uppgifterna raderas vid träffens slut; avbokningslänken raderar tidigare. Om servern är stoppad sker fysisk gallring när den startar igen. Intresseuppgifter, väntande engångskoder och aktivitetssessioner tas bort ur backupkopior. Introduktion måste finnas i hemmets introduktionsschema. Automatisk påminnelse skickas inom dygnet före träffen med återförsök vid senare underhåll; admin kan också skicka individuella mejl till valda anmälda. E-post kräver fungerande konfiguration. Inget konto skapas av intresseanmälan.
+
+I Statistik går det att sortera på varje kolumn genom att klicka på rubriken. Ett nytt klick vänder sorteringsordningen. Sökning och sortering kan kombineras.
 
 Statistik visar profilens summerade passerade pass (inklusive bevarade/manuella meriter), nuvarande bokningar och avbokningar under senaste tolv månaderna. Bokningsregistreringar loggas vid lyckade nya bokningar (även åt andra och återkommande), behålls i tolv månader och börjar vid införandet; äldre borttagna bokningshändelser kan inte återskapas. Avbokning tar inte bort registreringen och återbokning räknas igen. Flytt/omvandling av befintliga bokningar loggas inte som nya bokningar. Bokade nu avser kvarvarande bokningar. Passerade bokningar betyder inte bekräftad närvaro. Avbokning via ansvarig omfattar admin/samordnare/eventansvarig; underlaget kan inte återskapa avbokningar före registreringens start. Endast admin/SA får läsa statistiken.
 
