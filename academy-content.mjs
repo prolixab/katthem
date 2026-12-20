@@ -1,9 +1,14 @@
 // Versioned pilot content. References support learning; no external media is copied.
 export const academySources={
- handling:{title:'AAFP/ISFM: Cat Friendly Veterinary Interaction Guidelines (2022)',url:'https://doi.org/10.1177/1098612X221128760',type:'Veterinärmedicinska riktlinjer',checked:'2026-12-06'},
+ handling:{title:'AAFP/ISFM: Cat Friendly Veterinary Interaction Guidelines (2022)',url:'https://doi.org/10.1177/1098612X221128760',type:'Veterinärmedicinska riktlinjer',checked:'2026-12-20'},
  body:{title:'Cats Protection: Cat body language',url:'https://www.cats.org.uk/help-and-advice/cat-behaviour/cat-body-language',type:'Kattskyddsorganisationens kunskapsmaterial',checked:'2026-12-06'},
  pain:{title:'AniCura: Smärta hos katt',url:'https://www.anicura.se/for-djuragare/katt/fakta-och-rad/smarta-hos-katt/',type:'Veterinärmedicinsk information på svenska',checked:'2026-12-06'},
- changes:{title:'RSPCA: How can pain be recognised and monitored in cats?',url:'https://kb.rspca.org.au/categories/companion-animals/cats/caring-for-my-cat/how-can-pain-be-recognised-and-monitored-in-cats',type:'Djurskyddsorganisationens kunskapsmaterial',checked:'2026-12-06'}
+ changes:{title:'RSPCA: How can pain be recognised and monitored in cats?',url:'https://kb.rspca.org.au/categories/companion-animals/cats/caring-for-my-cat/how-can-pain-be-recognised-and-monitored-in-cats',type:'Djurskyddsorganisationens kunskapsmaterial',checked:'2026-12-06'},
+ socialShy:{"title": "Cats Protection: Shy cats – how to help your cat relax", "url": "https://www.cats.org.uk/help-and-advice/cat-behaviour/shy-cats", "type": "Kattskyddsorganisationens vägledning", "checked": "2026-12-20"},
+ socialSteps:{"title": "Cats Protection: Helping nervous cats overcome their fears", "url": "https://www.cats.org.uk/cats-blog/helping-nervous-cat-overcome-their-fears", "type": "Exempel från arbete med skygga katter på katthem", "checked": "2026-12-20"},
+ socialKitten:{"title": "Cats Protection: The importance of kitten socialisation", "url": "https://www.cats.org.uk/cats-blog/socialising-your-kitten", "type": "Kattskyddsorganisationens material om kattungar", "checked": "2026-12-20"},
+ socialEnrichment:{"title": "Best Friends Animal Society: Enrichment for shelter cats", "url": "https://bestfriends.org/network/resources-tools/enrichment-shelter-cats", "type": "Praktisk vägledning för katthem", "checked": "2026-12-20"},
+ socialPlay:{"title": "Cats Protection: Cats and play", "url": "https://www.cats.org.uk/help-and-advice/cat-behaviour/cats-and-play", "type": "Kattskyddsorganisationens vägledning om lek", "checked": "2026-12-20"}
 };
 export const academyCourses=[{
  id:'body-language',version:1,title:'Kattens kroppsspråk',area:'Beteende och kommunikation',minutes:'10–15',status:'Pilot – källkontrollerad, lokal sakkunniggranskning återstår',reviewed_at:'2026-12-06',
@@ -24,5 +29,283 @@ export const academyCourses=[{
  {id:'change',text:'En normalt social katt gömmer sig plötsligt och vill inte äta. Vad gör du?',options:['Dokumenterar och kontaktar ansvarig skyndsamt','Utgår från att katten vill sova','Försöker själv diagnostisera katten'],correct:0,explanation:'Förändrat beteende tillsammans med minskad aptit behöver rapporteras. Beskriv observationerna; ansvarig ordnar fortsatt bedömning.',sources:['pain','changes']},
  {id:'belly',text:'En katt ligger på rygg och visar magen. Vad betyder det?',options:['Den vill alltid bli klappad på magen','Den kan känna sig trygg, men det är inte automatiskt en inbjudan till beröring','Den är alltid rädd'],correct:1,explanation:'Trygg kroppshållning är ingen garanti för att katten vill bli rörd på magen. Respektera individens gränser.',sources:['body','handling']},
  {id:'responsibility',text:'Vad är din viktigaste uppgift som volontär i de här situationerna?',options:['Att ställa diagnoser','Att själv ordinera behandling','Att observera, dokumentera och rapportera'],correct:2,explanation:'Din uppgift här är att upptäcka och förmedla förändringar enligt katthemmets rutin. Medicinsk bedömning och ordination hör till veterinären.',sources:['changes','handling']}
+ ]
+},{
+ "id": "socialisation",
+ "version": 1,
+ "title": "Socialisering – trygg kontakt på kattens villkor",
+ "area": "Trygghet och socialisering",
+ "minutes": "15–20",
+ "status": "Pilot – källkontrollerad, lokal sakkunniggranskning återstår",
+ "reviewed_at": "2026-12-20",
+ "description": "Bygg förtroende med skygga katter genom lugn närvaro, frivillig kontakt och små steg. Kattens kroppsspråk rekommenderas som förkunskap.",
+ "role": "Följ katthemmets individuella plan, hygienrutiner och ansvarsfördelning. Utbildningen ersätter inte praktisk handledning och ger ingen ny hanteringsbehörighet, grönmarkering eller rätt att diagnostisera eller behandla.",
+ "lessons": [
+  {
+   "id": "goal",
+   "title": "1. Trygghet är målet",
+   "paragraphs": [
+    "Här betyder socialiseringsarbete att stödja kattens trygghet med människor. Läs gärna Kattens kroppsspråk först. Följ den individuella plan som ansvarig har bestämt.",
+    "Framsteg kan vara att katten kan vara kvar lugnt när du kommer in. Att den blir en knäkatt är inget krav. En vuxen, mycket skygg katt behöver individuell bedömning; vi lovar ingen viss utveckling eller tidsgräns."
+   ],
+   "takeaway": "Bedöm framsteg utifrån individens trygghet.",
+   "sources": [
+    "socialShy",
+    "socialSteps"
+   ]
+  },
+  {
+   "id": "prepare",
+   "title": "2. Förbered en lugn situation",
+   "paragraphs": [
+    "Läs överlämningen: vad är tillåtet för just katten idag? Kontrollera hygienrutiner, godkända leksaker och eventuell specialkost. Ordna kontakt med ansvarig om planen är oklar.",
+    "Bevara gömställen och fri väg undan. Dämpa störningar och rör dig lugnt. I övningsexemplet väljer du en plats vid sidan av bädden så att du inte blockerar öppningen."
+   ],
+   "takeaway": "Skapa förutsägbarhet innan du ber katten om något.",
+   "sources": [
+    "socialEnrichment",
+    "socialShy"
+   ],
+   "image": {
+    "src": "/api/academy/images/give-space-v1.jpg",
+    "alt": "En volontär sitter lugnt på avstånd från en katt i ett gömställe med fri väg ut.",
+    "caption": "Katten får själv välja avstånd och om den vill närma sig. Ett gömställe ska vara en trygg plats. Illustrationen är ett exempel, ingen bedömning av en verklig katt.",
+    "width": 1200,
+    "height": 800,
+    "ai_generated": true
+   }
+  },
+  {
+   "id": "signals",
+   "title": "3. Läs signalerna och ge utrymme",
+   "paragraphs": [
+    "En katt som trycker sig undan, blir stel, fräser eller vrider öronen bakåt behöver mer utrymme. Avbryt närmandet lugnt och öka avståndet. En orörlig katt är inte automatiskt avslappnad.",
+    "I övningsexemplet ligger Siri helt stilla när handen närmar sig, men kroppen är spänd. Du drar tillbaka handen och väntar. Frånvaro av protest är inte samma sak som att katten vill bli rörd."
+   ],
+   "takeaway": "Backa redan vid tidiga tecken på obehag.",
+   "sources": [
+    "body",
+    "socialShy"
+   ],
+   "image": {
+    "src": "/api/academy/images/ears-eyes-v1.jpg",
+    "alt": "Två illustrerade kattansikten med olika öronställning och pupillstorlek.",
+    "caption": "Spända ansiktsuttryck och öron åt sidan kan vara skäl att öka avståndet. Tolka flera signaler tillsammans; ljuset påverkar också pupillerna.",
+    "width": 1200,
+    "height": 800,
+    "ai_generated": true
+   }
+  },
+  {
+   "id": "small-steps",
+   "title": "4. Bygg förtroende i små steg",
+   "paragraphs": [
+    "Börja på ett avstånd där katten kan vara lugn. Sitt stilla och låt den vänja sig vid din närvaro. Gå vidare först när kattens beteende och den individuella planen stödjer det.",
+    "Exempel på nästa steg är att tala mjukt eller låta katten själv komma närmare. Öka inte avståndskrav, rörelse och beröring samtidigt. Om katten blir orolig återgår du till ett lättare steg eller avslutar."
+   ],
+   "takeaway": "Katten styr takten. Nästa volontär fortsätter från samma plan.",
+   "sources": [
+    "socialSteps"
+   ]
+  },
+  {
+   "id": "reward",
+   "title": "5. Lek och belöningar",
+   "paragraphs": [
+    "Använd godkända belöningar enligt kattens kostplan. Lägg en liten belöning på en trygg plats i stället för att kräva att en rädd katt tar den från handen. Locka inte fram katten för att sedan gripa tag i den.",
+    "Om katten uppskattar lek kan en lämplig leksak ge positiv samvaro. Lek med föremål, inte händer eller fötter, och undvik att hetsa upp katten. Ordinarie mat och vatten ska ges enligt rutinen oavsett om katten vill delta."
+   ],
+   "takeaway": "Belöningar ska ge en positiv erfarenhet, inte press.",
+   "sources": [
+    "handling",
+    "socialEnrichment",
+    "socialPlay"
+   ]
+  },
+  {
+   "id": "touch",
+   "title": "6. När katten söker kontakt",
+   "paragraphs": [
+    "Låt katten ta initiativ. Följ planen och erbjud bara kort, försiktig beröring om den verkar bekväm med det. Pausa och se om katten själv söker fortsatt kontakt.",
+    "I övningsexemplet stryker sig Bosse mot benet men går sedan undan. Du låter honom gå. Du följer inte efter för att lyfta honom. Att vilja vara nära betyder inte att vilja bli buren."
+   ],
+   "takeaway": "Ge katten möjlighet att både börja och avsluta kontakten.",
+   "sources": [
+    "socialSteps",
+    "handling"
+   ]
+  },
+  {
+   "id": "kittens",
+   "title": "7. Kattungar och vuxna har olika förutsättningar",
+   "paragraphs": [
+    "Kattungars tidiga erfarenheter av människor har stor betydelse. Cats Protection beskriver ungefär två till sju veckor som en viktig socialiseringsperiod. Det betyder inte att lärande upphör efter den åldern.",
+    "Arbeta med kattungar enligt en åldersanpassad plan och ta hänsyn till mamman, hälsa och smittskydd. En vuxen katts rädsla ska inte bemötas genom att påtvinga den samma hantering. Ta hjälp av ansvarig när bakgrund eller behov är okända."
+   ],
+   "takeaway": "Tidiga erfarenheter är viktiga; varje katt behöver en egen plan.",
+   "sources": [
+    "socialKitten",
+    "handling"
+   ]
+  },
+  {
+   "id": "handover",
+   "title": "8. Dokumentera och ta hjälp",
+   "paragraphs": [
+    "Beskriv situation, avstånd, kattens reaktion och vad du gjorde. Ett eget övningsexempel: ”Satt vid dörren. Siri kom fram till bäddkanten. När jag reste mig gick hon in igen; jag ökade avståndet.” Skriv inte enbart att hon var snäll eller besvärlig.",
+    "En plötslig förändring, minskad aptit eller misstänkt smärta behöver rapporteras skyndsamt enligt lokal rutin. Fortsätt inte träningen för att testa om det går över. Ansvarig ordnar bedömning och justerar planen vid behov."
+   ],
+   "takeaway": "Saklig överlämning hjälper nästa person att välja rätt steg.",
+   "sources": [
+    "socialEnrichment",
+    "pain"
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "id": "goal",
+   "text": "Vad är ett rimligt mål för arbetet med en skygg katt?",
+   "options": [
+    "Att katten ska låta alla bära den",
+    "Att katten blir tryggare utifrån sina förutsättningar",
+    "Att den aldrig använder ett gömställe"
+   ],
+   "correct": 1,
+   "explanation": "Trygghet och valmöjlighet är viktigare än ett bestämt krav på kontakt.",
+   "sources": [
+    "socialShy"
+   ]
+  },
+  {
+   "id": "hide",
+   "text": "Katten ligger i sitt gömställe. Hur börjar du?",
+   "options": [
+    "Tar bort bädden",
+    "Sträcker in handen tills den kommer fram",
+    "Behåller gömstället och börjar lugnt på avstånd"
+   ],
+   "correct": 2,
+   "explanation": "Gömstället ger trygghet. Katten ska kunna välja om den vill närma sig.",
+   "sources": [
+    "socialShy"
+   ]
+  },
+  {
+   "id": "freeze",
+   "text": "Katten är stilla men spänd när du närmar dig. Vad gör du?",
+   "options": [
+    "Stannar upp och ökar avståndet",
+    "Tolkar stillheten som att beröring är okej",
+    "Lyfter den innan den hinner springa"
+   ],
+   "correct": 0,
+   "explanation": "Stelhet kan vara tecken på obehag. Ge utrymme i stället för att öka kravet.",
+   "sources": [
+    "body",
+    "socialShy"
+   ]
+  },
+  {
+   "id": "steps",
+   "text": "När är det lämpligt att gå vidare i den individuella planen?",
+   "options": [
+    "När en viss tid har gått",
+    "När katten är bekväm med det nuvarande steget och planen stödjer det",
+    "Varje gång en ny volontär kommer"
+   ],
+   "correct": 1,
+   "explanation": "Gå fram stegvis efter kattens reaktioner. Backa eller avsluta vid oro.",
+   "sources": [
+    "socialSteps"
+   ]
+  },
+  {
+   "id": "food",
+   "text": "En rädd katt tar inte godis ur handen. Vad är ett bättre alternativ?",
+   "options": [
+    "Hålla inne nästa måltid",
+    "Föra handen närmare ansiktet",
+    "Lägga en godkänd belöning på tryggt avstånd och låta katten välja"
+   ],
+   "correct": 2,
+   "explanation": "Belöningen ska inte tvinga katten närmare än den klarar. Ordinarie utfodring följer rutinen.",
+   "sources": [
+    "handling"
+   ]
+  },
+  {
+   "id": "play",
+   "text": "Hur använder du lek i kontakten?",
+   "options": [
+    "Med lämplig leksak och hänsyn till kattens reaktion",
+    "Med händerna så katten vänjer sig vid dem",
+    "Genom att fortsätta även när katten blir tydligt stressad"
+   ],
+   "correct": 0,
+   "explanation": "Använd föremål i leken och undvik för hög uppvarvning. Anpassa aktiviteten till individen.",
+   "sources": [
+    "socialPlay",
+    "socialEnrichment"
+   ]
+  },
+  {
+   "id": "pause",
+   "text": "Katten går undan efter en kort klapp. Vad gör du?",
+   "options": [
+    "Följer efter för att träna uthållighet",
+    "Låter katten avsluta kontakten",
+    "Håller kvar den tills den slappnar av"
+   ],
+   "correct": 1,
+   "explanation": "Frivillig kontakt omfattar möjligheten att gå undan.",
+   "sources": [
+    "socialSteps",
+    "handling"
+   ]
+  },
+  {
+   "id": "kitten",
+   "text": "Vad innebär kattungens tidiga socialiseringsperiod?",
+   "options": [
+    "Att vuxna katter inte kan lära sig något",
+    "Att alla kattungar ska hanteras likadant",
+    "Att tidiga positiva erfarenheter är viktiga, med hänsyn till individ och plan"
+   ],
+   "correct": 2,
+   "explanation": "Tidiga erfarenheter spelar stor roll. Fortsatt lärande och individanpassning behövs också senare.",
+   "sources": [
+    "socialKitten",
+    "handling"
+   ]
+  },
+  {
+   "id": "change",
+   "text": "En katt som brukat söka kontakt gömmer sig plötsligt och äter sämre. Vad gör du?",
+   "options": [
+    "Avbryter och kontaktar ansvarig skyndsamt",
+    "Tränar extra länge",
+    "Utgår från att katten bara är ovan vid mig"
+   ],
+   "correct": 0,
+   "explanation": "Förändrat beteende och aptit kan behöva medicinsk bedömning. Rapportera i stället för att pressa fram kontakt.",
+   "sources": [
+    "pain"
+   ]
+  },
+  {
+   "id": "report",
+   "text": "Vilken överlämning hjälper nästa volontär mest?",
+   "options": [
+    "Katten var dum idag",
+    "Katten blev nog glad",
+    "Vad du gjorde, kattens synliga reaktion och när du backade"
+   ],
+   "correct": 2,
+   "explanation": "Konkreta observationer hjälper ansvarig att följa och anpassa den individuella planen.",
+   "sources": [
+    "socialEnrichment"
+   ]
+  }
  ]
 }];
