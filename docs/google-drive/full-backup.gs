@@ -10,6 +10,7 @@ function saveTassportalenFullBackups() {
     const destination = folders.hasNext() ? folders.next() : root.createFolder('Fullständiga säkerhetskopior');
     const owner = Session.getEffectiveUser().getEmail().toLowerCase();
     if (!owner) throw new Error('Kan inte kontrollera det aktiva Gmail-kontot.');
+    const savedMessages = [], completed = new Set();
     // Do not filter by a thread label: another part/retry may arrive in the same thread.
     for (let start = 0; start < 500; start += 50) {
       const threads = GmailApp.search('in:anywhere newer_than:30d subject:"Tassportalen – fullständig säkerhetskopia" has:attachment from:me to:me', start, 50);
@@ -50,11 +51,21 @@ function saveTassportalenFullBackups() {
           const bytes = existing.next().getBlob().getBytes();
           if (bytes.length !== part.bytes || sha256(bytes) !== part.sha256) throw new Error('Sparad backup-del är skadad: ' + part.name);
         }
+        savedMessages.push({id, thread, message});
+        if (complete) completed.add(id);
         if (complete && !folder.getFilesByName('COMPLETE.json').hasNext()) {
           folder.createFile('COMPLETE.json', JSON.stringify({backup:manifest.backup,parts:manifest.parts.length,parts_verified:true,checked_at:new Date().toISOString(),note:'Delarnas kontrollsummor är kontrollerade. Krypteringen och återställningen kontrolleras separat med återställningsnyckeln.'}, null, 2), MimeType.PLAIN_TEXT);
         }
       }
       if (threads.length < 50) break;
+    }
+    // Mark earlier messages too when the final part arrives in this run.
+    if (completed.size) {
+      const label = GmailApp.getUserLabelByName('SparadPåDrive') || GmailApp.createLabel('SparadPåDrive');
+      for (const saved of savedMessages) if (completed.has(saved.id)) {
+        saved.thread.addLabel(label);
+        saved.message.markRead();
+      }
     }
   } finally { lock.releaseLock(); }
 }
