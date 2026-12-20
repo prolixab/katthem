@@ -730,3 +730,13 @@ test('Gemensam mejlleverantör stoppar .local före Resend men skickar till vanl
  const dataDir=mkdtempSync(path.join(tmpdir(),'katthem-local-mail-'));let requests=0;
  try{const service=createEmailSettings({dataDir,fallback:{apiKey:'test',from:'portal@example.se',appUrl:'https://portal.example.se'},fetchImpl:async()=>{requests++;return {ok:true}}});assert.deepEqual(await service.send({to:' TEMP@HEM.LOCAL ',subject:'Test',text:'Text'}),{skipped:true});assert.equal(requests,0);await service.send({to:'person@example.se',subject:'Test',text:'Text'});assert.equal(requests,1)}finally{rmSync(dataDir,{recursive:true,force:true})}
 });
+
+
+test('Svaradress: Gmail och Resend får Reply-To och svarbar text utan ändrad avsändaradress',async()=>{
+ const dataDir=mkdtempSync(path.join(tmpdir(),'katthem-reply-to-')),messages=[];try{
+ const service=createEmailSettings({dataDir,production:true,createTransport:()=>({sendMail:async m=>messages.push(m),close(){}})});service.save({gmail_address:'sender@gmail.com',app_password:smtpFixture,app_url:'https://portal.example',enabled:true});
+ await service.send({to:'person@example.se',subject:'Intresse',text:'Välkommen',replyTo:'varnamo@djurensvanner.se'});assert.equal(messages[0].replyTo,'varnamo@djurensvanner.se');assert.equal(messages[0].from.address,'sender@gmail.com');assert.ok(!messages[0].from.name.includes('no-reply'));assert.match(messages[0].text,/Svara på detta mejl/);assert.ok(!messages[0].text.includes('kan inte besvaras'));
+ await service.send({to:'person@example.se',subject:'Övrigt',text:'Text'});assert.equal(messages[1].replyTo,undefined);assert.match(messages[1].text,/kan inte besvaras/);await assert.rejects(service.send({to:'person@example.se',subject:'Fel',text:'Text',replyTo:'bad\r\nBcc: other@example.se'}),/svaradress/);assert.equal(messages.length,2);
+ const otherDir=mkdtempSync(path.join(tmpdir(),'katthem-reply-fallback-'));try{let body;const fallback=createEmailSettings({dataDir:otherDir,fallback:{apiKey:'test',from:'portal@example.se',appUrl:'https://portal.example'},fetchImpl:async(url,options)=>{body=JSON.parse(options.body);return {ok:true}}});await fallback.send({to:'person@example.se',subject:'Intresse',text:'Välkommen',replyTo:'varnamo@djurensvanner.se'});assert.equal(body.reply_to,'varnamo@djurensvanner.se');assert.ok(!body.text.includes('kan inte besvaras'))}finally{rmSync(otherDir,{recursive:true,force:true})}
+ }finally{rmSync(dataDir,{recursive:true,force:true})}
+});
