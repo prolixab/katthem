@@ -767,7 +767,7 @@ Admin skapar eller ändrar händelser under Anslagstavla → Händelser. Beskriv
 
 ### Gemensamma event och eventansvar
 
-Öppna **Administration → Händelser → Skapa händelse för flera katthem**. Alla katthem där administratören har behörighet är förvalda. Välj **Redigera händelse** på en befintlig gemensam händelse för att uppdatera den i alla deltagande hem.
+Öppna **Aktiviteter och intresse → Skapa händelse för flera katthem**. Alla katthem där administratören har behörighet är förvalda. Välj **Redigera händelse** på en befintlig gemensam händelse för att uppdatera den i alla deltagande hem.
 
 Även formulären **Skapa händelse** och **Ändra / boka om händelse** låter administratörer markera ytterligare katthem under **Visa händelsen i**. En lokal framtida händelse omvandlas till en gemensam händelse i samma transaktion som anmälningarna flyttas. Den visas en gång i varje valt hem och har ett gemensamt deltagartak. Administratören behöver behörighet i alla valda hem. Manuella deltagarnamn behöver hanteras före omvandlingen. Gemensamma händelser skickar inga separata ändringsmejl.
 
@@ -1125,3 +1125,5 @@ Intresselistan samlas i en panel med träfftid, fyra räknare, utfällbar hjälp
 Vid avanmälan, via personlig svarslänk eller tidigare avbokningslänk, raderas personuppgifterna direkt som tidigare. Ett anonymt antal sparas per katthem och träff i `interest_declines`; inga namn, adresser eller personidentifierare sparas där. Samma redan borttagna anmälan kan inte räknas två gånger. En ny anmälan som därefter avbokas räknas som en ny avanmälan, så antalet är inte en räknare över unika personer. Antalet rensas vid respektive träffs sluttid och undantas från säkerhetskopior. Tidigare raderade anmälningar kan inte återskapas. Ett vanligt mejlsvar registrerar inte automatiskt ja eller nej i portalen.
 
 Samordnare kan skapa event via Aktiviteter → Skapa event, för ett eller flera hem inom föreningen där de är samordnare. Under Bjud in volontärer från väljer de hem; separat samordnarroll i varje inbjudet hem krävs inte. Valet publicerar eventet i valda hem och skickar inga automatiska inbjudningsmejl. Skaparen blir automatiskt eventansvarig. Andras event ger ingen automatisk hanteringsrätt. Admin/SA ändrar deltagande hem och tilldelar ytterligare ansvariga efter skapandet. Konton, intresseanmälningar och systeminställningar behåller sina behörighetsgränser.
+
+Skapande och hantering av händelser är samlat under Aktiviteter och intresse för admin/SA och Aktiviteter för samordnare. Lokala händelser och event för flera katthem skapas här. Administration har inte längre en separat händelselista; Anslagstavlan behåller sin läs- och bokningsöversikt. Behörighetsreglerna för lokala händelser och gemensamma event är oförändrade.
