@@ -19,13 +19,13 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
  const sees=(p,e)=>p.global||e.targets.some(h=>access(p,h))||manages(p,e);
  const bookingRows=e=>db.prepare('SELECT * FROM shared_event_bookings WHERE event_id=?').all(e.id);
  const dateValid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
- function validate(p){
+ function validate(p,existingOrganizers=[]){
   if(!p||typeof p!=='object'||Array.isArray(p))fail('Kontrollera eventets uppgifter.');
   if(typeof p.title!=='string'||!p.title.trim()||p.title.length>100||typeof p.note!=='string'||p.note.length>1000||!dateValid(p.date)||typeof p.start!=='string'||typeof p.end!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.end)||p.start>=p.end||new Date(p.date+'T'+p.start)<=now())fail('Kontrollera namn, beskrivning och framtida datum och tider.');
   const {required,capacity}=eventStaffing(p),validHomes=houses().map(h=>h.id);
   if(!Array.isArray(p.targets)||!p.targets.length||new Set(p.targets).size!==p.targets.length||p.targets.some(h=>!validHomes.includes(h)))fail('Välj deltagande katthem.');
   if(new Set(p.targets.map(id=>houses().find(h=>h.id===id)?.organization_id)).size>1)fail('Gemensamma händelser får bara omfatta katthem inom samma förening.',403);
-  if(!Array.isArray(p.organizers)||p.organizers.length>20||p.organizers.some(o=>!o||typeof o!=='object'||!p.targets.includes(o.source)||!Number.isInteger(o.user_id)||!active(o.source,o.user_id)))fail('Välj aktiva eventansvariga från deltagande katthem.');
+  if(!Array.isArray(p.organizers)||p.organizers.length>20||p.organizers.some(o=>!o||typeof o!=='object'||(!p.targets.includes(o.source)&&!existingOrganizers.some(existing=>same(o,existing)))||!Number.isInteger(o.user_id)||!active(o.source,o.user_id)))fail('Välj aktiva eventansvariga från deltagande katthem.');
   if(new Set(p.organizers.map(o=>o.source+':'+o.user_id)).size!==p.organizers.length)fail('Samma eventansvarig är vald flera gånger.');
   const goals=p.goals||{};if(typeof goals!=='object'||Array.isArray(goals)||Object.entries(goals).some(([h,n])=>!p.targets.includes(h)||!Number.isInteger(n)||n<0||n>500)||Object.values(goals).reduce((a,b)=>a+b,0)>required)fail('Fördelningen per hem får sammanlagt inte överstiga bemanningsbehovet.');
   if(p.extra_info!==undefined&&(typeof p.extra_info!=='string'||p.extra_info.length>1000))fail('Extra information får vara högst 1 000 tecken.');
@@ -36,8 +36,10 @@ export function createPortalEvents(db,{houses,account,admin,access,overlaps,onBo
    const old=id?read(id):null;
    if(old&&!manages(p,old))fail('Du får bara hantera tilldelade event.',403);
    if(old&&new Date(old.date+'T'+old.end)<=now())fail('Ett avslutat event kan inte ändras.');
-   const e=validate(input);
-   if(!p.global&&(!old||JSON.stringify(old.targets)!==JSON.stringify(e.targets)||JSON.stringify(old.organizers)!==JSON.stringify(e.organizers))&&!e.targets.every(h=>admin(p,h)))fail('Admin i samtliga deltagande hem eller SA behöver välja hem och eventansvariga.',403);
+   const coordinatorCreate=!old&&!convert&&!p.global&&Array.isArray(input?.targets)&&input.targets.length>0&&input.targets.every(h=>houses().some(anchor=>access(p,anchor.id)==='coordinator'&&anchor.organization_id===houses().find(home=>home.id===h)?.organization_id))&&active(p.source,p.user_id);
+   if(coordinatorCreate&&(!Array.isArray(input.organizers)||input.organizers.some(o=>!o||!same(o,p))))fail('Samordnare blir själva eventansvariga. Admin eller SA tilldelar ytterligare ansvariga.',403);
+   const e=validate(coordinatorCreate?{...input,organizers:[{source:p.source,user_id:p.user_id}]}:input,coordinatorCreate?[p]:old?.organizers||[]);
+   if(!p.global&&!coordinatorCreate&&(!old||JSON.stringify(old.targets)!==JSON.stringify(e.targets)||JSON.stringify(old.organizers)!==JSON.stringify(e.organizers))&&!e.targets.every(h=>admin(p,h)))fail('Admin i samtliga deltagande hem eller SA behöver välja hem och eventansvariga.',403);
    if(old){
     if(old.revision!==input.revision)fail('Händelsen har ändrats. Öppna den igen.',409);
     const bookings=bookingRows(old);if(e.capacity&&bookings.length+(old?externalEventCount(db,'shared:'+old.id):0)>e.capacity)fail('Taket får inte vara lägre än antalet bokade.');
