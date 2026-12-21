@@ -24,9 +24,18 @@ export function createAcademy(db,{now=()=>Date.now()}={}){
  function report(actor,courseId=academyCourses[0]?.id){
   if(!actor?.active||!isAdmin(actor))fail('Endast admin och superadmin får se utbildningsöversikten.',403);
   const c=courseFor(courseId),people=db.prepare("SELECT u.id,u.name,u.role,u.active FROM users u LEFT JOIN engagements e ON e.user_id=u.id WHERE e.status IS NULL OR e.status<>'purged' ORDER BY u.name").all(),rows=[],previousVersions=[];
+  const progressByPerson=new Map(),historyByPerson=new Map();
+  for(const entry of db.prepare('SELECT * FROM academy_progress WHERE course_id=? ORDER BY user_id,version').all(c.id)){
+   if(entry.version===c.version)progressByPerson.set(entry.user_id,decode(entry));
+   else{
+    if(!historyByPerson.has(entry.user_id))historyByPerson.set(entry.user_id,[]);
+    const {version,started_at,updated_at,completed_at}=entry;
+    historyByPerson.get(entry.user_id).push({version,started_at,updated_at,completed_at});
+   }
+  }
   const totals={access:0,not_started:0,ongoing:0,completed:0,started:0,stalled:0,former:0,completion_percent:0},at=now();
   for(const u of people){
-   const eligible=access(u),p=progress(u.id,c),status=p?.completed_at?'completed':p?'ongoing':'not_started',stalled=Boolean(eligible&&status==='ongoing'&&p.updated_at<=at-30*86400000);
+   const eligible=access(u),p=progressByPerson.get(u.id),status=p?.completed_at?'completed':p?'ongoing':'not_started',stalled=Boolean(eligible&&status==='ongoing'&&p.updated_at<=at-30*86400000);
    if(eligible){totals.access++;totals[status]++;if(p)totals.started++;if(stalled)totals.stalled++}else if(p)totals.former++;
    if(eligible||p)rows.push({user_id:u.id,name:u.name,role:u.role,has_access:eligible,status,beta_tester:beta(u.id),version:c.version,lessons_completed:p?c.lessons.filter(l=>p.lessons.includes(l.id)).length:0,lessons_total:c.lessons.length,questions_answered:p?c.questions.filter(q=>Number.isInteger(p.answers[q.id])).length:0,questions_total:c.questions.length,started_at:p?.started_at??null,updated_at:p?.updated_at??null,completed_at:p?.completed_at??null,stalled});
    for(const old of db.prepare('SELECT version,started_at,updated_at,completed_at FROM academy_progress WHERE user_id=? AND course_id=? AND version<>? ORDER BY version DESC').all(u.id,c.id,c.version))previousVersions.push({user_id:u.id,name:u.name,...old});
