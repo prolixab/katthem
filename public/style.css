@@ -296,3 +296,7 @@ form [hidden]{display:none}
  }
 }
 .slot.staffing-shortage .spots,.staffing-shortage-label{color:#855019;font-weight:600}
+
+.account-section-nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.account-section-nav a{padding:9px 13px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--surface,#fff);color:var(--green);font-weight:600;text-decoration:none}
+#account-profile,#account-checklist,#account-training,#account-settings{scroll-margin-top:24px}

@@ -69,3 +69,7 @@
 .community-ui #interest-selected-count{font-size:13px;font-weight:600;color:var(--muted)}
 @media(max-width:700px){.community-ui .interest-register{padding:18px}.community-ui .interest-status-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.community-ui .interest-register-heading>button{width:100%}.community-ui .interest-selection{padding:12px}.community-ui #mail>button[type=submit]{width:100%}}
 .community-ui pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+
+.community-ui .activity-sections{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.community-ui .activity-sections button[aria-pressed="true"]{background:var(--green);color:var(--on-primary,#fff);border-color:var(--green)}
+.community-ui [data-activity-content][hidden]{display:none!important}

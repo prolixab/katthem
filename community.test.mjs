@@ -151,3 +151,23 @@ test('Intressesvar: bekräftade, väntande och anonymt tackat nej hålls isär o
  const l=f.c.link('a','interest','*',true),fields={token:l.token,name:'Ny',phone:'0701234567',birth_year:1990,confirm_retention:true};const q=await f.c.requestInterest({...fields,email:'one@example.se'});await f.c.verify({...q,code:f.code()});const token=attendanceToken(f.messages.at(-1)),cancel=new URL(f.messages.at(-1).text.match(/Avboka: (\S+)/)[1]).hash.slice(8);const q2=await f.c.requestInterest({...fields,email:'two@example.se'});await f.c.verify({...q2,code:f.code()});assert.deepEqual((await f.c.admin('a')).interest_totals,{registered:2,confirmed:0,waiting:2,declined:0});const info=await f.c.attendanceInfo(token);await f.c.confirmAttendance({token,confirm_time:true,meeting_stamp:info.meeting_stamp});assert.deepEqual((await f.c.admin('a')).interest_totals,{registered:2,confirmed:1,waiting:1,declined:0});f.c.cancelInterest(cancel);assert.deepEqual((await f.c.admin('a')).interest_totals,{registered:1,confirmed:0,waiting:1,declined:1});f.c.cancelInterest(cancel);assert.equal((await f.c.admin('a')).interest_totals.declined,1);assert.deepEqual((await f.c.admin('b')).interest_totals,{registered:0,confirmed:0,waiting:0,declined:0});const columns=f.db.prepare('PRAGMA table_info(interest_declines)').all().map(c=>c.name);assert.deepEqual(columns,['home','event_key','expires','declined']);const token2=attendanceToken(f.messages.at(-1));await f.c.cancelAttendance({token:token2,confirm_cancel:true});assert.equal((await f.c.admin('a')).interest_totals.declined,2);assert.equal((await f.c.admin('a')).interests.length,0);await assert.rejects(f.c.cancelAttendance({token:token2,confirm_cancel:true}));f.setTime(f.m.ends_at);f.c.purge();assert.equal(f.db.prepare('SELECT count(*) n FROM interest_declines').get().n,0);
 }finally{f.close()}});
 test('Intresselistan: tydliga svarsräknare och nollvärden utan personuppgifter',()=>{const source=readFileSync(new URL('./public/community.js',import.meta.url),'utf8'),start=source.indexOf('function interestSummary('),end=source.indexOf('function bindInterestMail(',start),context=vm.createContext({esc:v=>String(v??'')});vm.runInContext(source.slice(start,end),context);context.data={interests:[],interest_totals:{registered:27,confirmed:10,waiting:17,declined:3}};const html=vm.runInContext('interestSummary(data)',context);for(const text of ['Anmälda','Tiden bekräftad','Väntar på svar','Tackat nej','>27<','>10<','>17<','>3<'])assert.ok(html.includes(text),text);context.data={interests:[]};assert.ok(vm.runInContext('interestSummary(data)',context).includes('>0<'))});
+
+test('Aktivitetsflikarna visar rätt innehåll och behåller delningsverktygens val',()=>{
+ const source=readFileSync(new URL('./public/community.js',import.meta.url),'utf8');
+ const fn=source.slice(source.indexOf('function selectActivitySection('),source.indexOf(" root.querySelectorAll('[data-activity-section]').forEach(button=>button.onclick"));
+ const panels=['events','interest','accounts','events interest','events accounts'].map(value=>({dataset:{activityContent:value}}));
+ const buttons=['events','interest','accounts'].map(value=>({dataset:{activitySection:value},setAttribute(key,state){this[key]=state}}));
+ const kind={value:'activity',onchange(event){this.last=event.target.value}};
+ const context=vm.createContext({root:{querySelectorAll:selector=>selector==='[data-activity-section]'?buttons:panels,querySelector:()=>kind},activitySection:'events'});
+ vm.runInContext(fn,context);
+ vm.runInContext("selectActivitySection('interest')",context);
+ assert.deepEqual(panels.map(panel=>panel.hidden),[true,false,true,false,true]);
+ assert.equal(kind.value,'interest');
+ assert.equal(buttons[1]['aria-pressed'],'true');
+ vm.runInContext("selectActivitySection('accounts')",context);
+ assert.deepEqual(panels.map(panel=>panel.hidden),[true,true,false,true,false]);
+ vm.runInContext("selectActivitySection('events')",context);
+ assert.deepEqual(panels.map(panel=>panel.hidden),[false,true,true,false,false]);
+ assert.equal(kind.value,'activity');
+ assert.equal(kind.last,'activity');
+});
