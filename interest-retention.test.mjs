@@ -62,3 +62,7 @@ test('Intressemejl: välkomstmejl, nästa tillfälle, påminnelse och eget mejl 
  const preview=(await f.c.admin('a')).standard_interest_mail.text;assert.match(preview,/\[personligt raderingsdatum\]/);assert.doesNotMatch(preview,/1970/);
  }finally{f.close()}
 });
+
+test('Manuellt tillagd intressent får två-plus-två-plan, och borttagning spärrar även fortsatt-intresse-länken',async()=>{
+ const f=fixture();try{const created=await f.c.addInterest('a',{name:'Enstaka',email:'manual@example.se',phone:'0701234567',birth_year:'1990',confirm_retention:true});assert.equal(JSON.parse(f.row().occasion_plan).length,2);assert.equal(created.expires_at,f.occasions[1].ends_at+7*86400000);assert.equal(f.messages.length,0);f.time(f.occasions[1].ends_at+1);await f.c.maintenance();const token=f.row().continuation_token;assert.equal(f.c.continuationInfo(token).interest_stage,'awaiting_extension');f.c.removeInterest('a',{id:created.id,confirm_delete:true});assert.equal(f.row(),undefined);assert.throws(()=>f.c.continuationInfo(token),e=>e.status===404);await assert.rejects(f.c.continueInterest({token,confirm_continue:true}),e=>e.status===404);}finally{f.close()}
+});
