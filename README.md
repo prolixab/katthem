@@ -1153,3 +1153,12 @@ Alla intressemejl använder samma steganpassade lagringstext: första inbjudan, 
 Admin/SA väljer rätt katthem under Aktiviteter och intresse → Intresseanmälningar. Lägg till intressent kräver namn, giltig e-post och bekräftelse på att personen uttryckt intresse och informerats om lagringstiden. Telefon och födelseår är valfria men saknade uppgifter kräver uttryckligt godkännande, som vid CSV-import. Befintliga adresser och volontärkonton avvisas utan att något skrivs över. Två planerade tillfällen krävs och samma två-plus-två-regler används. Inget volontärkonto eller direktmejl skapas; inbjudan skickas via listans vanliga mejlfunktion.
 
 Ta bort på respektive rad kräver bekräftelse och raderar kontaktuppgifter, lagringsplan och personliga svarslänkar direkt. Väntande intresseverifieringskoder för samma adress och hem tas också bort. Det påverkar inte andra hem, volontärkonton eller aktivitetskonton och räknas inte som personens eget nej-svar. Båda åtgärderna kräver admin/SA på servern och loggar enbart antal i administrationshistoriken, inte namn, e-post eller fritext.
+
+### Registrera nej till aktuell träff med fortsatt intresse
+Admin/SA kan under Intresseanmälningar → Ändra status vid personen välja Kan inte denna träff – fortsatt intresserad, exempelvis efter ett telefon- eller mejlsvar. Personen finns kvar och kan filtreras på denna status. Återställ till väntar på svar rättar en felaktig markering. Om tiden tidigare bekräftats visas en bekräftelsefråga innan den tas bort. Ett senare personligt svar via den aktuella mejllänken kan ersätta markeringen.
+
+Statusen gäller bara aktuell träff. När nästa planerade tillfälle tar över återställs svaret enligt ordinarie flöde. Statusändringen skickar inget mejl och ändrar inte lagringstid, tillfällesplan eller samtycke till förlängning. Väntan på fortsatt intresse kan inte kringgås med denna funktion. Servern kontrollerar adminåtkomst, rätt hem och att både träfftid och tidigare svar fortfarande är aktuella. Ändringen loggas med status utan namn eller kontaktuppgifter.
+
+Den automatiska påminnelsen för aktuell introduktion hoppas över när personen har status Kan inte denna träff – fortsatt intresserad. Vid nästa planerade tillfälle återställs svaret och ordinarie inbjudan och påminnelse kan skickas igen.
+
+Statusändringen uppdaterar listan och rensar mottagarval. Finns oskickad mejltext visas en fråga innan den rensas.
