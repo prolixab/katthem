@@ -232,3 +232,10 @@ test('Ändra intressestatus i vyn: bekräftat ja skyddas och ändring använder 
  answer=true;await actions['[data-interest-status]'](button);assert.equal(writes[0].u,'/interests/status');assert.equal(writes[0].m,'PATCH');assert.equal(writes[0].p.status,'declined_time');assert.equal(writes[0].p.meeting_stamp,'meeting-current');assert.equal(writes[0].p.response_stamp,'answer-current');assert.equal(refreshes,1);
  person.can_set_status=false;await assert.rejects(actions['[data-interest-status]'](button),/Uppdatera/);assert.equal(writes.length,1);
 });
+
+test('Hantera intressent: rätt persons dialog öppnas och stängs utan statusändring eller utskick',()=>{
+ const actions={},dialog=id=>({dataset:{interestDialog:id},open:false,opened:0,showModal(){this.open=true;this.opened++},close(){this.open=false}}),dialogs=[dialog('one'),dialog('two')],source=readFileSync(new URL('./public/community.js',import.meta.url),'utf8'),context=vm.createContext({root:{querySelector:()=>null,querySelectorAll:()=>dialogs},data:{interests:[]},on(){},action:(s,fn)=>actions[s]=fn,adminApi:()=>{throw Error('Ingen skrivning ska göras vid öppning')},message(){}});
+ vm.runInContext(source.slice(source.indexOf('function bindInterestPeople('),source.indexOf('function bindInterestMail(')),context);vm.runInContext('bindInterestPeople(data)',context);
+ actions['[data-open-interest-actions]']({dataset:{openInterestActions:'two'}});assert.equal(dialogs[0].open,false);assert.equal(dialogs[1].open,true);assert.equal(dialogs[1].opened,1);actions['[data-open-interest-actions]']({dataset:{openInterestActions:'two'}});assert.equal(dialogs[1].opened,1);
+ actions['[data-close-interest-actions]']({closest:()=>dialogs[1]});assert.equal(dialogs[1].open,false);assert.throws(()=>actions['[data-open-interest-actions]']({dataset:{openInterestActions:'missing'}}),/Uppdatera listan/);
+});
