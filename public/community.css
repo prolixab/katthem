@@ -115,3 +115,5 @@
 .community-ui .interest-dialog-remove small{font-size:12px;color:var(--muted)}
 .community-ui .interest-dialog-footer{padding:12px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;background:var(--tint)}
 @media(max-width:700px){.community-ui .interest-manage{min-height:44px}.community-ui .interest-dialog-heading{padding:18px}.community-ui .interest-dialog-body{padding:16px 18px}.community-ui .interest-dialog-footer{padding:12px 18px}}
+
+.community-ui button.interest-status{text-align:left;cursor:pointer;min-height:110px}.community-ui button.interest-status[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--green);background:color-mix(in srgb,var(--tint) 75%,var(--surface,#fff))}.community-ui button.interest-status span{font-weight:400}.community-ui button.interest-status small{display:block;margin-top:5px;font-size:12px;color:var(--muted);font-weight:400}.community-ui .interest-withdrawn-note{margin:-8px 0 20px;color:var(--muted);font-size:12px;line-height:1.6}
