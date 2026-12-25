@@ -1166,3 +1166,8 @@ Statusändringen uppdaterar listan och rensar mottagarval. Finns oskickad mejlte
 Intresselistan har kompakta rader med namn/födelseår, samlade kontaktuppgifter, separat tillfälle och svarsmärkning samt raderingsdatum utan sekunder. Hantera vid personen öppnar ett separat dialogfönster för statusändring och borttagning. Kontrollerna ligger utanför tabellens layout och gör därför inte raden högre när de öppnas. Stäng med Stäng, krysset eller Escape. Samtliga behörigheter, bekräftelser, filter, mottagarval och lagringstider är oförändrade.
 
 Svarsrutorna i intresselistan är klickbara filter. API-fältet interest_totals.declined räknar bara kvarvarande declined_time-poster. interest_totals.withdrawn är den separata, anonyma avbokningsstatistiken; den ingår inte i listans fyra rutor. Därmed gäller confirmed + waiting + declined = registered. Väntar på svar omfattar även waiting_extension, både i räknaren och när rutan används som filter. Äldre borttagna personuppgifter återskapas inte. Att byta filter rensar mottagarval men bevarar mejlutkast.
+
+## Version 1.0.000 och avsändare i sidfoten
+Inloggningssidan och den inloggade huvudvyn har en gemensam sidfot på två rader: Tassportalen · En tjänst från Tassnavet, följt av Utvecklad av d81.se · Version 1.0.000. d81.se länkar till https://d81.se i en ny flik. Sidfoten radbryts vid behov på små skärmar. Det tidigare separata tackmeddelandet är borttaget för att undvika dubbla sidfötter.
+
+Det synliga versionsnumret och package.json-fältet displayVersion är 1.0.000. Paketets tekniska version i package.json och package-lock.json är 1.0.0 för giltig SemVer. Versionsnumret som visas för användaren följer portalens format.
