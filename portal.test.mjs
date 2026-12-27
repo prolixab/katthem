@@ -81,6 +81,17 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   assert.deepEqual(await(await call('users/3?response=compact','PATCH',{green:false},board.cookie)).json(),{id:3,green_manual:false,green:false,slots:[]});
   const securityFields={enabled:true,revision:1,device_revision:0};assert.equal((await call('portal/display/security','PUT',securityFields,board.cookie)).status,403);assert.equal((await call('portal/display/security','PUT',securityFields,vol.cookie)).status,403);assert.equal((await call('portal/display/security','PUT',securityFields,sa.cookie)).status,200);
   assert.equal((await displayGet()).status,403);await approveDevice(displayKey);assert.equal((await fetch(base+'/api/display?shelter=huskvarna',{headers:{'X-Display-Key':displayKey}})).status,403);
+  const beforeCopy=await(await call('portal/display','GET',null,sa.cookie)).json();
+  assert.equal((await call('portal/display/link','GET',null,vol.cookie)).status,403);
+  assert.equal((await call('portal/display/link','GET',null,board.cookie,b)).status,403);
+  for(const method of ['GET','POST']){
+   const copied=await call('portal/display/link',method,method==='POST'?{url:displayData.link}:null,board.cookie);
+   assert.equal(copied.status,200);assert.equal((await copied.json()).link,displayData.link);
+   assert.deepEqual(await(await call('portal/display','GET',null,sa.cookie)).json(),beforeCopy);
+   assert.equal((await displayGet()).status,200);
+  }
+  assert.equal((await call('portal/display/link','POST',{url:secondLink.href},board.cookie)).status,400);
+  assert.equal((await call('portal/display/link','POST',{url:'/s#'+'a'.repeat(43)},board.cookie)).status,409);
   const firstScreenCookie=displayCookie;displayCookie='';await approveDevice(displayKey);const secondScreenCookie=displayCookie;
   assert.notEqual(firstScreenCookie,secondScreenCookie);
   assert.equal((await fetch(base+'/api/display?shelter=huskvarna',{headers:{'X-Display-Key':displayKey,cookie:firstScreenCookie}})).status,200);

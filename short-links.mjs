@@ -6,6 +6,18 @@ const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})};
 export function createShortLinks(db,{house,dataDir,calendarOwner=()=>null,now=()=>Date.now()}){
  db.exec('CREATE TABLE IF NOT EXISTS portal_short_links(code TEXT PRIMARY KEY,home TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,token TEXT NOT NULL,label TEXT NOT NULL,created_at INTEGER NOT NULL,revoked_at INTEGER)');
  if(!db.prepare('PRAGMA table_info(portal_short_links)').all().some(c=>c.name==='owner'))db.exec("ALTER TABLE portal_short_links ADD COLUMN owner TEXT NOT NULL DEFAULT ''");
+ if(!db.prepare('PRAGMA table_info(portal_short_links)').all().some(c=>c.name==='alias'))db.exec('ALTER TABLE portal_short_links ADD COLUMN alias TEXT');
+ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS portal_short_link_alias ON portal_short_links(alias)');
+ function ensureAlias(row){
+  if(row.alias)return row;
+  for(let attempt=0;attempt<5;attempt++){
+   const alias=randomBytes(16).toString('base64url');
+   if(db.prepare('SELECT 1 FROM portal_short_links WHERE alias=?').get(alias))continue;
+   db.prepare('UPDATE portal_short_links SET alias=? WHERE code=? AND alias IS NULL').run(alias,row.code);
+   return db.prepare('SELECT * FROM portal_short_links WHERE code=?').get(row.code);
+  }
+  fail('Kortlänken kunde inte skapas. Försök igen.',503);
+ }
  const digest=value=>createHash('sha256').update(value).digest('hex');
  function key(creating=false){if(!dataDir)fail('Länklagringen är inte konfigurerad.',503);const file=path.join(dataDir,'short-link-secret.key');if(!existsSync(file)){if(!creating)fail('Länknyckeln saknas. Återställ den från säkerhetskopian.',503);writeFileSync(file,randomBytes(32),{flag:'wx',mode:0o600});}const bytes=readFileSync(file);if(bytes.length!==32)fail('Länklagringen kan inte läsas.',503);return bytes}
  function encrypt(value){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key(true),iv),data=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return JSON.stringify({iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),data:data.toString('base64')})}
@@ -20,11 +32,15 @@ export function createShortLinks(db,{house,dataDir,calendarOwner=()=>null,now=()
   else fail('Använd en delningslänk från portalen. Tillfälliga incheckningskoder och lösenordslänkar kan inte kortas.');
   if(!allow(row))fail('Du saknar rättighet att korta den här länken.',403);
 
-  const encrypted=['display','calendar'].includes(row.kind),old=encrypted?db.prepare('SELECT * FROM portal_short_links WHERE home=? AND kind=? AND scope=? AND owner=? AND revoked_at IS NULL').get(home,row.kind,row.scope,row.owner):db.prepare('SELECT * FROM portal_short_links WHERE home=? AND kind=? AND scope=? AND token=? AND revoked_at IS NULL').get(home,row.kind,row.scope,row.token);if(old){db.prepare('UPDATE portal_short_links SET label=? WHERE code=?').run(p.label.trim(),old.code);return {...old,label:p.label.trim()}}const code=randomBytes(32).toString('base64url');db.prepare('INSERT INTO portal_short_links(code,home,kind,scope,token,label,created_at,revoked_at,owner) VALUES(?,?,?,?,?,?,?,NULL,?)').run(code,home,row.kind,row.scope,encrypted?encrypt(row.token):row.token,p.label.trim(),now(),row.owner);return db.prepare('SELECT * FROM portal_short_links WHERE code=?').get(code)
+  const encrypted=['display','calendar'].includes(row.kind),old=encrypted?db.prepare('SELECT * FROM portal_short_links WHERE home=? AND kind=? AND scope=? AND owner=? AND revoked_at IS NULL').get(home,row.kind,row.scope,row.owner):db.prepare('SELECT * FROM portal_short_links WHERE home=? AND kind=? AND scope=? AND token=? AND revoked_at IS NULL').get(home,row.kind,row.scope,row.token);if(old){db.prepare('UPDATE portal_short_links SET label=? WHERE code=?').run(p.label.trim(),old.code);return ensureAlias({...old,label:p.label.trim()})}const code=randomBytes(32).toString('base64url');db.prepare('INSERT INTO portal_short_links(code,home,kind,scope,token,label,created_at,revoked_at,owner) VALUES(?,?,?,?,?,?,?,NULL,?)').run(code,home,row.kind,row.scope,encrypted?encrypt(row.token):row.token,p.label.trim(),now(),row.owner);return ensureAlias(db.prepare('SELECT * FROM portal_short_links WHERE code=?').get(code))
  }
- function resolve(code){const calendar=code.endsWith('.ics');if(calendar)code=code.slice(0,-4);if(!/^[A-Za-z0-9_-]{43}$/.test(code))fail('Kortlänken finns inte eller är stängd.',404);const row=db.prepare('SELECT * FROM portal_short_links WHERE code=? AND revoked_at IS NULL').get(code);if(!row||calendar&&row.kind!=='calendar'||!current(row))fail('Kortlänken finns inte eller är stängd.',404);return destination(row)}
- const link=(row,origin)=>new URL('/l/'+row.code+(row.kind==='calendar'?'.ics':''),origin).href;
+ function resolve(code){const calendar=code.endsWith('.ics');if(calendar)code=code.slice(0,-4);if(!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(code))fail('Kortlänken finns inte eller är stängd.',404);const row=db.prepare('SELECT * FROM portal_short_links WHERE (code=? OR alias=?) AND revoked_at IS NULL').get(code,code);if(!row||calendar&&row.kind!=='calendar'||!current(row))fail('Kortlänken finns inte eller är stängd.',404);return destination(row)}
+ const link=(row,origin)=>new URL('/l/'+ensureAlias(row).alias+(row.kind==='calendar'?'.ics':''),origin).href;
  function list(home,origin,{owner=''}={}){return db.prepare('SELECT * FROM portal_short_links WHERE home=? ORDER BY created_at DESC').all(home).filter(r=>r.kind!=='calendar'||r.owner===owner).map(r=>({code:r.code,label:r.label,kind:r.kind,created_at:r.created_at,active:!r.revoked_at&&current(r),url:link(r,origin)}))}
  function revoke(home,code){if(!db.prepare('UPDATE portal_short_links SET revoked_at=? WHERE home=? AND code=? AND revoked_at IS NULL').run(now(),home,code).changes)fail('Kortlänken finns inte i katthemmet eller är redan stängd.',404)}
- return {create,list,resolve,revoke,link};
+ function currentDisplayLink(home,origin){
+  const row=db.prepare("SELECT l.* FROM portal_short_links l JOIN schedule_displays d ON d.home=l.home AND d.key_hash=l.scope WHERE l.home=? AND l.kind='display' ORDER BY l.created_at DESC LIMIT 1").get(home);
+  return row?new URL(destination(row),origin).href:null;
+ }
+ return {create,list,resolve,revoke,link,currentDisplayLink};
 }

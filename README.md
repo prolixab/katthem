@@ -1043,6 +1043,8 @@ Admin/SA skapar kortlänkar under Aktiviteter och intresse → Kortlänkar. Port
 
 Samordnare hittar **Aktiviteter** i den gemensamma menyn. API-svaret innehåller aktiviteter och aktivitetspersonernas namn, utan intresseanmälningar, konto-/modulbehörigheter eller privata kontaktfält. Befintligt eventansvar styr hantering: en samordnare som tilldelats ett gemensamt event kan avboka aktivitetspersoner på det eventet och skapa inbjudningar och kortlänkar för det. Andra aktiviteter kan visas och öppnas med ordinarie bokningsrättigheter. Intresseanmälningar, konton, tilldelningar och statistik är fortsatt admin/SA-funktioner.
 
+**Kopiera länk** kopierar den befintliga originallänken oförändrad, inklusive parametrar och nyckeln efter `#`. Ingen länk skapas, roteras eller återkallas vid kopiering. Om webbläsaren blockerar urklipp visas adressen markerad för manuell kopiering.
+
 **Skapa kortlänk** finns direkt vid delningslänkar, nyregistrering, nyskapad visningslänk och den privata kalenderprenumerationen. `public/short-links.js` delar knapp, kopiering och felhantering mellan vyerna. `/api/portal/short-links` kontrollerar hem, roll, eventansvar respektive kalenderägare på servern. Bara ägaren kan korta sin kalenderlänk; privata kalenderkortlänkar visas inte i andra administratörers listor. Kalenderkortlänkar slutar på `.ics` och använder en HTTP-omdirigering till den ursprungliga prenumerationen.
 
 Kortlänkens kod har samma slumpstorlek som tidigare. Nycklar till visnings- och kalenderlänkar lagras krypterat med Node.js etablerade AES-256-GCM-implementation och en separat fil, `DATA_DIR/short-link-secret.key` (0600). Filen följer med fullständiga säkerhetskopior och måste följa med vid återställning. Förlust av filen ger ett läsfel; dekryptering skapar aldrig en ersättningsnyckel. Ursprunglig återkallelse, webbläsarlås, enhetsgodkännande och närvarokontroller gäller efter omdirigeringen. Kortlänken registrerar eller godkänner ingen webbläsare.
@@ -1173,3 +1175,9 @@ Svarsrutorna i intresselistan är klickbara filter. API-fältet interest_totals.
 Inloggningssidan och den inloggade huvudvyn har en gemensam sidfot på två rader: Tassportalen · En tjänst från Tassnavet, följt av Utvecklad av d81.se · Version 1.0.000. d81.se länkar till https://d81.se i en ny flik. Sidfoten radbryts vid behov på små skärmar. Det tidigare separata tackmeddelandet är borttaget för att undvika dubbla sidfötter.
 
 Det synliga versionsnumret och package.json-fältet displayVersion är 1.0.000. Paketets tekniska version i package.json och package-lock.json är 1.0.0 för giltig SemVer. Versionsnumret som visas för användaren följer portalens format.
+
+### Kopiera aktuell visningslänk
+Admin och SA kan hämta samma aktuella visningslänk under Visningsskärm för schemat. Hämtningen roterar inte nyckeln och ändrar inte godkända datorer, revisioner eller säkerhetsinställningar. Nya länkar sparas krypterat i den befintliga länklagringen. Äldre länkar kan hämtas om de redan har sparats som kortlänk; annars måste hela originaladressen klistras in en gång från skärmens bokmärke. Servern verifierar att den tillhör valt hem och är aktuell innan den sparas. Kontrollsummor återskapas inte och ingen ny visningslänk genereras vid denna åtgärd.
+
+### Kortare delningsadresser
+Kortlänkar visas som `/l/` följt av en slumpmässig kod på 22 tecken (128 bitar). Befintliga 43-teckensadresser fortsätter fungera. Ett beständigt alias till samma post skapas när länken hämtas eller listas; inga originalnycklar, godkända visningsdatorer eller giltighetstider ändras. Båda adresserna följer samma återkallelse och originalets behörigheter. Kalenderprenumerationer behåller ändelsen `.ics`.

@@ -447,12 +447,24 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    if(url.pathname==='/api/presence/access'){
     if(!p)fail('Logga in för att fortsätta.',401);if(!access(p,target))fail('Du saknar åtkomst till katthemmet.',403);if(req.method!=='POST')fail('Metoden stöds inte.',405);limitRate('presence-access:'+p.token,30);const fields=json(payload);if(!fields||Object.keys(fields).some(k=>k!=='token'))fail('Skanna QR-koden på skärmen.',403);const w=await worker(target),module=w.db.prepare('SELECT enabled,revision FROM presence_settings WHERE id=1').get();if(!module?.enabled)fail('Närvaromodulen är avstängd.',404);const expires_at=presenceGrants.grant(p.token,target,fields.token,module);return send({expires_at});
    }
+   if(url.pathname==='/api/portal/display/link'){
+    if(!p||!['admin','superadmin'].includes(access(p,target)))fail('Endast admin i detta katthem kan hämta visningslänken.',403);
+    if(!['GET','POST'].includes(req.method))fail('Metoden stöds inte.',405);
+    if(!displays.status(target).enabled)fail('Ingen visningslänk är aktiv.',404);
+    if(req.method==='POST'){
+     const fields=json(payload);if(!fields||Object.keys(fields).some(k=>k!=='url')||typeof fields.url!=='string')fail('Klistra in den befintliga visningslänken.');
+     let existing;try{existing=new URL(fields.url,origin)}catch{fail('Länken är ogiltig.')}
+     if(!['/s','/visning'].includes(existing.pathname))fail('Använd den befintliga visningslänken från skärmens adressfält.');
+     shortLinks.create(target,{url:fields.url,label:'Schemavisning'},origin);
+    }
+    const link=shortLinks.currentDisplayLink(target,origin);return send({link,needs_existing_link:!link});
+   }
    if(url.pathname==='/api/portal/display'){
     if(!p||!['admin','superadmin'].includes(access(p,target)))fail('Endast admin i detta katthem kan hantera visningslänken.',403);
     if(req.method==='GET')return send(displays.status(target));
     if(!['POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);
     const result=displays.configure(target,json(payload),req.method==='POST');audit.record({home:target,actor:p,action:req.method==='POST'?'display.created':'display.revoked',details:{show_names:result.show_names,allow_checkin:result.allow_checkin}});
-    const {key,...status}=result;if(!key)return send(status);return send({...status,link:compactLink(origin,'/s',key,target)});
+    const {key,...status}=result;if(!key)return send(status);const link=compactLink(origin,'/s',key,target);shortLinks.create(target,{url:link,label:'Schemavisning'},origin);return send({...status,link});
    }
    if(url.pathname==='/api/branding'&&req.method==='GET'){target=requested||p?.selected||primary;if(!house(target))fail('Katthemmet finns inte.',404);return send(createBranding((await worker(target)).db).get())}
    if(url.pathname==='/api/portal'&&req.method==='GET')return send(publicList());
