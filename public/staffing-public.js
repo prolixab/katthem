@@ -1,16 +1,25 @@
 const home=new URLSearchParams(location.search).get('shelter')||'',key=location.hash.slice(1);
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let offset=0,data=null,pending=false;
+let offset=0,data=null,pending=false,filter='needs',view='week',selectedDay='';
 const label=date=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',weekday:'long',day:'numeric',month:'short'}).format(new Date(date+'T12:00:00Z'));
+const weekday=date=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',weekday:'long'}).format(new Date(date+'T12:00:00Z'));
 const needs=s=>s.booked<s.minimum_staff||s.requires_green&&!s.green_booked;
+function weekNumber(date){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));return Math.ceil((((d-new Date(Date.UTC(d.getUTCFullYear(),0,1)))/86400000)+1)/7)}
 function render(){
  if(!data)return;
- $('home').textContent=data.shelter_name+' · Bemanningsschema';$('period').textContent=label(data.start)+' – '+label(data.end);
+ if(data.branding&&document.documentElement)for(const [field,variable] of [['primary','--primary'],['background','--cream'],['text','--ink']])if(/^#[a-f0-9]{6}$/i.test(data.branding[field]||''))document.documentElement.style.setProperty(variable,data.branding[field]);
+ $('home').textContent=data.shelter_name+' · Bemanningsöversikt';$('period').textContent=label(data.start)+' – '+label(data.end);$('week-label').textContent='Vecka '+weekNumber(data.start);
  $('prev').disabled=offset===0||pending;$('next').disabled=offset===28||pending;
- const all=data.slots.filter(s=>!s.cancelled),slots=all.filter(s=>$('filter').value==='all'||needs(s));
+ for(const [id,active] of [['filter-all',filter==='all'],['filter-needs',filter==='needs'],['view-week',view==='week'],['view-list',view==='list']]){$(id).className=active?'selected':'';$(id).setAttribute('aria-pressed',String(active))}
+ const all=data.slots.filter(s=>!s.cancelled),slots=all.filter(s=>filter==='all'||needs(s));
  $('summary').textContent=all.filter(needs).length+' av '+all.length+' pass behöver bemanning';
- const days=[...new Set(slots.map(s=>s.date))];
- $('schedule').innerHTML=days.length?days.map(day=>`<section class="day"><h2>${esc(label(day))}</h2><div class="cards">${slots.filter(s=>s.date===day).map(s=>`<article class="card ${needs(s)?'needs':'ready'}"><p class="time">${esc(s.start)}–${esc(s.end)}</p><h3>${esc(s.title)}</h3><p class="count">${esc(s.booked)} bokade · ${s.booked<s.minimum_staff?esc(s.minimum_staff-s.booked)+' till behövs':'Bemanningsantal uppnått'}</p>${s.requires_green?`<p class="green-status">${s.green_booked?'✓ Grönmarkerad volontär bokad':'Saknar grönmarkerad volontär'}</p>`:''}</article>`).join('')}</div></section>`).join(''):'<p class="empty">'+(all.length?'Alla planerade pass i perioden har bemanning.':'Inga planerade pass i perioden.')+'</p>';
+ const days=Array.from({length:7},(_,i)=>{const d=new Date(data.start+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10)});
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ if(!days.includes(selectedDay))selectedDay=days.includes(today)?today:days[0];
+ $('day-picker').hidden=view==='list';$('day-picker').innerHTML=days.map(day=>`<button data-day="${day}" aria-pressed="${day===selectedDay}" class="${day===selectedDay?'selected':''}"><span>${esc(weekday(day).slice(0,2))}</span><strong>${Number(day.slice(-2))}</strong></button>`).join('');
+ $('day-picker').querySelectorAll('[data-day]').forEach(button=>button.onclick=()=>{selectedDay=button.dataset.day;render()});
+ $('schedule').className='week-grid'+(view==='list'?' calendar-list':'');
+ $('schedule').innerHTML=days.map(day=>`<section class="day ${day===selectedDay?'selected-day':''}" data-day-date="${day}"><div class="day-head ${day===today?'today':''}"><span>${esc(weekday(day))}</span><strong>${Number(day.slice(-2))}</strong><span class="month">${esc(new Intl.DateTimeFormat('sv-SE',{month:'short',timeZone:'Europe/Stockholm'}).format(new Date(day+'T12:00:00Z')))}</span></div><div class="day-slots">${slots.filter(s=>s.date===day).map(s=>`<article class="slot ${needs(s)?'understaffed':'staffed'}"><p class="time">${esc(s.start)}–${esc(s.end)}</p><h3>${esc(s.title)}</h3><p class="spots">${esc(s.booked)} anmälda · ${s.booked<s.minimum_staff?esc(s.minimum_staff-s.booked)+' till behövs':'Bemanningsantal uppnått'}</p>${s.requires_green?`<p class="experience ${s.green_booked?'has-experience':'missing-experience'}">${s.green_booked?'✓ Grönmarkerad volontär bokad':'Saknar grönmarkerad volontär'}</p>`:''}</article>`).join('')||'<p class="empty-day">'+(filter==='needs'&&all.some(s=>s.date===day)?'Inga pass behöver fler':'Inga pass för detta filter')+'</p>'}</div></section>`).join('');
 }
 async function refresh(){
  if(pending)return;pending=true;$('prev').disabled=true;$('next').disabled=true;
@@ -19,9 +28,9 @@ async function refresh(){
   const response=await fetch('/api/public-staffing?'+new URLSearchParams({shelter:home,offset:String(offset)}),{headers:{'X-Staffing-Key':key},cache:'no-store',credentials:'omit',signal:controller.signal});
   if(!response.ok)throw Error([403,404].includes(response.status)?'Länken är ogiltig eller stängd. Be admin om en aktuell bemanningslänk.':'Schemat kunde inte hämtas. Försöker igen automatiskt.');
   data=await response.json();$('status').textContent='Uppdaterat '+new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}).format(new Date());
- }catch(error){data=null;$('schedule').replaceChildren();$('summary').textContent='';$('period').textContent='';$('status').textContent=error.name==='AbortError'?'Svaret dröjer. Försöker igen automatiskt.':error.message}
+ }catch(error){data=null;$('schedule').replaceChildren();$('summary').textContent='';$('period').textContent='';$('week-label').textContent='';$('day-picker').replaceChildren();$('status').textContent=error.name==='AbortError'?'Svaret dröjer. Försöker igen automatiskt.':error.message}
  finally{clearTimeout(timer);pending=false;$('prev').disabled=offset===0;$('next').disabled=offset===28;render()}
 }
 $('portal-link').href='/?'+new URLSearchParams({shelter:home});
-$('prev').onclick=()=>{offset=Math.max(0,offset-7);data=null;$('schedule').replaceChildren();void refresh()};$('next').onclick=()=>{offset=Math.min(28,offset+7);data=null;$('schedule').replaceChildren();void refresh()};$('filter').onchange=render;
+$('prev').onclick=()=>{offset=Math.max(0,offset-7);data=null;$('schedule').replaceChildren();void refresh()};$('next').onclick=()=>{offset=Math.min(28,offset+7);data=null;$('schedule').replaceChildren();void refresh()};$('filter-all').onclick=()=>{filter='all';render()};$('filter-needs').onclick=()=>{filter='needs';render()};$('view-week').onclick=()=>{view='week';render()};$('view-list').onclick=()=>{view='list';render()};$('today').onclick=()=>{offset=0;selectedDay='';data=null;$('schedule').replaceChildren();void refresh()};$('refresh').onclick=()=>void refresh();
 void refresh();setInterval(()=>void refresh(),30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh()});window.addEventListener('online',()=>void refresh());
