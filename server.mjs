@@ -1,3 +1,4 @@
+import {staffingDisplayNames} from './display.mjs';
 import {createGreenCancellationAlerts} from './green-cancellation-alerts.mjs';
 import {externalEventCount} from './community.mjs';
 import {createCancellationStats} from './cancellation-stats.mjs';
@@ -330,7 +331,8 @@ const server=http.createServer(async(req,res)=>{
   if(!process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);
   const range=scheduleRange(url.searchParams);schedule.ensure();ensureOpenHouse();
   const {slots}=scheduleData(db,{id:-1,role:'volunteer'},scheduleGreenIds(completedCounts()),range);
-  return send({slots:slots.filter(s=>!s.cancelled&&s.date>=range.start&&s.date<=range.end).map(s=>({date:s.date,start:s.start,end:s.end,title:s.title,booked:s.booked+(s.kind==='event'?externalEventCount(portalRegistry,'local:'+process.env.PORTAL_SHELTER_ID+':'+s.id):0),minimum_staff:s.minimum_staff,green_booked:s.green_booked,requires_green:s.kind!=='event'}))});
+  const visible=slots.filter(s=>!s.cancelled&&s.date>=range.start&&s.date<=range.end),names=staffingDisplayNames(db,visible);
+  return send({slots:visible.map(s=>({date:s.date,start:s.start,end:s.end,title:s.title,booked:s.booked+(s.kind==='event'?externalEventCount(portalRegistry,'local:'+process.env.PORTAL_SHELTER_ID+':'+s.id):0),minimum_staff:s.minimum_staff,green_booked:s.green_booked,requires_green:s.kind!=='event',names:names.get(s.id)||[]}))});
  }
  if(url.pathname==='/api/_screen/booked'&&req.method==='POST'){
   if(!process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);const p=await body(req);

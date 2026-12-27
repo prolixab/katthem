@@ -325,7 +325,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const mondayShift=(new Date(today+'T12:00:00Z').getUTCDay()+6)%7,day=i=>{const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i-mondayShift);return d.toISOString().slice(0,10)},start=day(offset),end=day(offset+6),w=await worker(home);
     const response=await fetch(w.address+'/api/_screen/staffing?'+new URLSearchParams({start,end}),{headers:{'x-portal-secret':secret}});if(!response.ok)fail('Bemanningen kunde inte hämtas.',503);const data=await response.json();
-    for(const e of sharedEvents.list({source:home,user_id:-1,user:{role:'volunteer'},global:false},home))if(!e.cancelled&&e.date>=start&&e.date<=end)data.slots.push({date:e.date,start:e.start,end:e.end,title:e.title,booked:e.booked,minimum_staff:e.minimum_staff,green_booked:0,requires_green:false});
+    for(const e of sharedEvents.list({source:home,user_id:-1,user:{role:'volunteer'},global:false},home))if(!e.cancelled&&e.date>=start&&e.date<=end)data.slots.push({date:e.date,start:e.start,end:e.end,title:e.title,booked:e.booked,minimum_staff:e.minimum_staff,green_booked:0,requires_green:false,names:e.names});
     data.slots.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));const {primary,background,text}=readBranding(w.db);return send({shelter_name:house(home).name,start,end,slots:data.slots,branding:{primary,background,text}});
    }
    if(url.pathname==='/api/_screen/staffing')fail('Funktionen finns inte.',404);

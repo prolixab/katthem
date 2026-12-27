@@ -90,6 +90,16 @@ export function displaySchedule(db,{name,show_names=false,now=new Date(),slotKey
  return {shelter_name:name,today,show_names,days};
 }
 // Only enough surname letters to distinguish booked people are exposed.
+export function staffingDisplayNames(db,slots){
+ const people=[],bySlot=new Map();
+ for(const slot of slots){
+  const booked=db.prepare('SELECT u.id,u.name FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.slot_id=? ORDER BY u.name COLLATE NOCASE,b.id').all(slot.id).map(p=>({user_id:'user:'+p.id,name:p.name,manual:false}));
+  const manual=manualParticipants(slot.manual_names).map(name=>({user_id:'manual:'+name.normalize('NFC').toLocaleLowerCase('sv-SE'),name,manual:true}));
+  const rows=[...booked,...manual];bySlot.set(slot.id,rows);people.push(...rows);
+ }
+ const labels=displayNames(people);
+ return new Map([...bySlot].map(([id,rows])=>[id,rows.map(p=>labels.get(p.user_id).label+(p.manual?' (manuellt)':''))]));
+}
 export function displayNames(people){
  const unique=new Map(people.map(p=>[p.user_id,p.name.trim().normalize('NFC')])),parts=new Map([...unique].map(([id,name])=>{const [first,...rest]=name.split(/\s+/);return [id,{first:first||'Volontär',last:rest.join(' ')}]})),result=new Map(),fold=s=>s.toLocaleLowerCase('sv-SE');
  for(const [id,p] of parts){const peers=[...parts].filter(([other,q])=>other!==id&&fold(q.first)===fold(p.first));if(!peers.length){result.set(id,{label:p.first,ambiguous:false});continue}const chars=Array.from(p.last),max=Math.max(chars.length,...peers.map(([,q])=>Array.from(q.last).length));let n=1;for(;n<=max;n++){const prefix=fold(chars.slice(0,n).join(''));if(peers.every(([,q])=>fold(Array.from(q.last).slice(0,n).join(''))!==prefix))break}const ambiguous=n>max,suffix=chars.slice(0,n).join('');result.set(id,{label:p.first+(suffix?' '+suffix+(n<chars.length?'.':''):''),ambiguous})}
