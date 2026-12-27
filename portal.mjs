@@ -195,8 +195,9 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
  const deviceCookieName=home=>(env.NODE_ENV==='production'?'__Host-':'')+'display_device_'+home;
  const deviceToken=(req,home)=>(req.headers.cookie||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(deviceCookieName(home)+'='))?.slice(deviceCookieName(home).length+1);
  const persistDevice=(res,home,token)=>res.setHeader('Set-Cookie',deviceCookieName(home)+'='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000; Expires='+new Date(Date.now()+31536000000).toUTCString()+(env.NODE_ENV==='production'?'; Secure':''));
- const compactLink=(origin,pathname,key)=>{
+ const compactLink=(origin,pathname,key,home)=>{
   const link=new URL(pathname,origin);
+  if(home)link.searchParams.set('shelter',home);
   link.hash=Buffer.from(key,'hex').toString('base64url');
   return link.href;
  };
@@ -451,7 +452,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     if(req.method==='GET')return send(displays.status(target));
     if(!['POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);
     const result=displays.configure(target,json(payload),req.method==='POST');audit.record({home:target,actor:p,action:req.method==='POST'?'display.created':'display.revoked',details:{show_names:result.show_names,allow_checkin:result.allow_checkin}});
-    const {key,...status}=result;if(!key)return send(status);return send({...status,link:compactLink(origin,'/s',key)});
+    const {key,...status}=result;if(!key)return send(status);return send({...status,link:compactLink(origin,'/s',key,target)});
    }
    if(url.pathname==='/api/branding'&&req.method==='GET'){target=requested||p?.selected||primary;if(!house(target))fail('Katthemmet finns inte.',404);return send(createBranding((await worker(target)).db).get())}
    if(url.pathname==='/api/portal'&&req.method==='GET')return send(publicList());

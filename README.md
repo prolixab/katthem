@@ -1057,6 +1057,8 @@ Vid flera alternativ måste besökaren aktivt välja innan kontaktfälten och n�
 Delningslänken är frikopplad från träffarnas datum och från deltagaruppgifternas gallring. Den fortsätter visa nästa tillfälle utan att få en ny adress, även via kortlänk. **Skapa intresselänk** återanvänder en aktiv länk. **Byt länk och spara valen** ersätter adressen och ändrar vilka alternativ som erbjuds; gamla adresser, kortlänkar och väntande verifieringskoder slutar fungera. **Stäng länken** stänger för nya anmälningar. Redan bekräftade anmälningar påverkas inte av länkbytet och följer sin sparade tillfällesplan och raderingstid.
 
 ### Registreringskod för visningsdator
+Visningslänkar och kortlänkarnas destinationer anger uttryckligen katthemmet med `shelter`. Äldre länkar utan denna parameter fortsätter använda nyckelns registrerade katthem. Om skärmen visar Huskvarna på Värnamos dator är det fel hems visningslänk: byt bokmärket till Värnamos länk innan datorn godkänns. Att ändra katthemsnamnet i adressen flyttar inte en länk eller ett godkännande mellan hemmen.
+
 Skärmen visar katthemmets namn och återstående giltighetstid. Koden gäller tio minuter och ersätts automatiskt när den gått ut, även när en vilande flik öppnas igen. Vid anslutningsfel döljs den gamla koden och hämtningen försöker igen. SA väljer samma katthem i administrationen och skriver av den aktuella koden. Samma sparade visningslänk kan användas för att registrera webbläsaren igen.
 
 ### Flera beständiga visningsdatorer

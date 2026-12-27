@@ -47,7 +47,18 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   assert.equal((await call('portal/display','GET',null,vol.cookie)).status,403);
   assert.equal((await call('portal/display','POST',{revision:0,show_names:false},board.cookie,b)).status,403);
   const displayMade=await call('portal/display','POST',{revision:0,show_names:false},board.cookie);assert.equal(displayMade.status,200);const displayData=await displayMade.json(),displayLink=new URL(displayData.link),displayKey=displayLink.hash.slice(1);
-  assert.equal(displayLink.pathname,'/s');assert.equal(displayLink.search,'');assert.equal(displayKey.length,43);
+  assert.equal(displayLink.pathname,'/s');assert.equal(displayLink.searchParams.get('shelter'),'huskvarna');assert.equal(displayKey.length,43);
+  // A second home's compact link resolves and enrolls only that home, including legacy links without a query.
+  const secondDisplay=await call('portal/display','POST',{revision:0,show_names:false},sa.cookie,b);
+  assert.equal(secondDisplay.status,200);
+  const secondLink=new URL((await secondDisplay.json()).link),secondKey=secondLink.hash.slice(1);
+  assert.equal(secondLink.searchParams.get('shelter'),b);
+  const legacySecond=await fetch(base+'/api/display',{headers:{'X-Display-Key':secondKey}});
+  assert.equal(legacySecond.status,200);assert.equal((await legacySecond.json()).shelter_name,'Katthem B');
+  const secondEnroll=await fetch(base+'/api/display/enroll'+secondLink.search,{method:'POST',headers:{'X-Display-Key':secondKey,'content-type':'application/json'},body:'{}'});
+  assert.equal(secondEnroll.status,200);assert.equal((await secondEnroll.json()).shelter_name,'Katthem B');
+  const wrongHomeEnroll=await fetch(base+'/api/display/enroll?shelter=huskvarna',{method:'POST',headers:{'X-Display-Key':secondKey,'content-type':'application/json'},body:'{}'});
+  assert.equal(wrongHomeEnroll.status,404);
   let displayCookie='';
   async function approveDevice(key,home='huskvarna'){const request=await fetch(base+'/api/display/enroll?shelter='+home,{method:'POST',headers:{'X-Display-Key':key,'content-type':'application/json',cookie:displayCookie},body:'{}'});assert.equal(request.status,200);const cookie=request.headers.get('set-cookie');if(cookie){assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);displayCookie=cookie.split(';')[0]}const device=await request.json();assert.equal(device.token,undefined);if(!device.approved){const config=await(await call('portal/display','GET',null,sa.cookie,home)).json();const payload={revision:config.revision,device_revision:config.device_revision,pairing_code:device.pairing_code};assert.equal((await call('portal/display/device','POST',payload,board.cookie,home)).status,403);assert.equal((await call('portal/display/device','POST',payload,sa.cookie,home)).status,200)}return device}
   const displayGet=(home='huskvarna',method='GET',key=displayKey)=>fetch(base+'/api/display?shelter='+home,{method,headers:{'X-Display-Key':key,cookie:displayCookie}});
