@@ -77,6 +77,7 @@ test('Ny layout: nästa egna aktiva pass, filtrerad lista och begränsade deltag
  let calendar=vm.runInContext("calendarMode='list';schedulePage()",context);assert.equal((calendar.match(/data-day-date=/g)||[]).length,7);assert.match(calendar,/calendar-list/);assert.match(calendar,/data-slot="2"[^>]*>Hantera pass/);assert.match(calendar,/data-slot="3"[^>]*>Boka pass/);assert.doesNotMatch(calendar,/Privat deltagarnamn|data-self-book/);assert.match(calendar,/Anna Al., Anna And., Bo &lt;test&gt;/);assert.doesNotMatch(calendar,/<test>/);assert.match(calendar,/slot [^"]*booked[^"]*understaffed/);assert.match(calendar,/✓ Grönmarkerad volontär bokad/);
  calendar=vm.runInContext("filter='mine';schedulePage()",context);assert.doesNotMatch(calendar,/data-slot="3"/);assert.match(calendar,/data-slot="2"/);
  context.state.user.role='admin';assert.match(vm.runInContext('schedulePage()',context),/Privat deltagarnamn/);
+ context.state.portal={selected:'huskvarna'};assert.match(vm.runInContext('schedulePage()',context),/data-action="staffing-share">Dela bemanningsschema/);context.state.user.role='volunteer';assert.doesNotMatch(vm.runInContext('schedulePage()',context),/data-action="staffing-share"/);
 });
 
 

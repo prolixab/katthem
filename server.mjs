@@ -326,6 +326,12 @@ const server=http.createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':'text/calendar; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive'});
   return res.end(calendarEvents(slots,{shelterId:process.env.PORTAL_SHELTER_ID==='huskvarna'?'':process.env.PORTAL_SHELTER_ID,appUrl:emailSettings.appUrl(),location:shelterFor(owner.id).location}));
  }
+ if(url.pathname==='/api/_screen/staffing'&&req.method==='GET'){
+  if(!process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);
+  const range=scheduleRange(url.searchParams);schedule.ensure();ensureOpenHouse();
+  const {slots}=scheduleData(db,{id:-1,role:'volunteer'},scheduleGreenIds(completedCounts()),range);
+  return send({slots:slots.filter(s=>!s.cancelled&&s.date>=range.start&&s.date<=range.end).map(s=>({date:s.date,start:s.start,end:s.end,title:s.title,booked:s.booked+(s.kind==='event'?externalEventCount(portalRegistry,'local:'+process.env.PORTAL_SHELTER_ID+':'+s.id):0),minimum_staff:s.minimum_staff,green_booked:s.green_booked,requires_green:s.kind!=='event'}))});
+ }
  if(url.pathname==='/api/_screen/booked'&&req.method==='POST'){
   if(!process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);const p=await body(req);
   if(!p||Object.keys(p).some(k=>!['booking_id','booking_ids'].includes(k))||p.booking_id!==undefined&&p.booking_ids!==undefined)fail('Välj bokningar från dagens lista.');

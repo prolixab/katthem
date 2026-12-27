@@ -313,11 +313,22 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const destination=selected||allowed[0],fields=json(await bytes(req)),w=await worker(destination),response=await fetch(w.address+'/api/_registration',{method:'POST',headers:{'x-portal-secret':secret,'x-registration-proof':secret,'content-type':'application/json'},body:JSON.stringify(fields)}),result=await response.json();return send(result,response.status);
    }
    if(url.pathname.startsWith('/api/_registration'))fail('Funktionen finns inte.',404);
-   const displayFiles={'/s':'display.html','/visning':'display.html','/display.js':'display.js','/display.css':'display.css'};
+   const displayFiles={'/s':'display.html','/visning':'display.html','/display.js':'display.js','/display.css':'display.css','/bemanning':'staffing.html','/staffing-public.js':'staffing-public.js','/staffing-public.css':'staffing-public.css'};
    if(Object.hasOwn(displayFiles,url.pathname)){
     if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const file=displayFiles[url.pathname];
     res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});return res.end(readFileSync(path.join(root,'public',file)));
    }
+   if(url.pathname==='/api/public-staffing'){
+    if(req.method!=='GET')fail('Endast läsning är tillåten.',405);
+    const home=url.searchParams.get('shelter'),key=linkKey(req.headers['x-staffing-key']);shortLinks.authorizeStaffing(home,key);limitRate('public-staffing:'+req.socket.remoteAddress,120);
+    const offset=Number(url.searchParams.get('offset')||0);if(!Number.isInteger(offset)||offset<0||offset>28||offset%7)fail('Välj en vecka inom de närmaste fem veckorna.');
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const day=i=>{const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10)},start=day(offset),end=day(offset+6),w=await worker(home);
+    const response=await fetch(w.address+'/api/_screen/staffing?'+new URLSearchParams({start,end}),{headers:{'x-portal-secret':secret}});if(!response.ok)fail('Bemanningen kunde inte hämtas.',503);const data=await response.json();
+    for(const e of sharedEvents.list({source:home,user_id:-1,user:{role:'volunteer'},global:false},home))if(!e.cancelled&&e.date>=start&&e.date<=end)data.slots.push({date:e.date,start:e.start,end:e.end,title:e.title,booked:e.booked,minimum_staff:e.minimum_staff,green_booked:0,requires_green:false});
+    data.slots.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));return send({shelter_name:house(home).name,start,end,slots:data.slots});
+   }
+   if(url.pathname==='/api/_screen/staffing')fail('Funktionen finns inte.',404);
    if(url.pathname==='/api/display/enroll'){
     if(req.method!=='POST')fail('Metoden stöds inte.',405);const {home,key}=displayCredentials(req,url);if(!house(home))fail('Katthemmet finns inte.',404);limitRate('device-enroll:'+req.socket.remoteAddress,20);const fields=json(await bytes(req));if(!fields||typeof fields!=='object'||Array.isArray(fields)||Object.keys(fields).length)fail('Registreringen tar inga extra uppgifter.');const {token,...result}=displays.enroll(home,key,deviceToken(req,home));if(token)persistDevice(res,home,token);return send({...result,shelter_name:house(home).name});
    }
@@ -446,6 +457,12 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    }
    if(url.pathname==='/api/presence/access'){
     if(!p)fail('Logga in för att fortsätta.',401);if(!access(p,target))fail('Du saknar åtkomst till katthemmet.',403);if(req.method!=='POST')fail('Metoden stöds inte.',405);limitRate('presence-access:'+p.token,30);const fields=json(payload);if(!fields||Object.keys(fields).some(k=>k!=='token'))fail('Skanna QR-koden på skärmen.',403);const w=await worker(target),module=w.db.prepare('SELECT enabled,revision FROM presence_settings WHERE id=1').get();if(!module?.enabled)fail('Närvaromodulen är avstängd.',404);const expires_at=presenceGrants.grant(p.token,target,fields.token,module);return send({expires_at});
+   }
+   if(url.pathname==='/api/portal/staffing-link'){
+    if(!p||!['admin','superadmin'].includes(access(p,target))||requiresPasswordChange(p.user))fail('Endast admin i detta katthem kan hantera bemanningslänken.',403);
+    if(!['GET','POST','DELETE'].includes(req.method))fail('Metoden stöds inte.',405);
+    const fields=req.method==='POST'?json(payload):{};if(!fields||Object.keys(fields).some(k=>k!=='replace')||fields.replace!==undefined&&typeof fields.replace!=='boolean')fail('Kontrollera länkens inställningar.');
+    return send(shortLinks.staffingLink(target,origin,req.method==='GET'?'get':req.method==='DELETE'?'close':fields.replace?'replace':'create'));
    }
    if(url.pathname==='/api/portal/display/link'){
     if(!p||!['admin','superadmin'].includes(access(p,target)))fail('Endast admin i detta katthem kan hämta visningslänken.',403);

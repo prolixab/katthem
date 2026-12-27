@@ -92,6 +92,28 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   }
   assert.equal((await call('portal/display/link','POST',{url:secondLink.href},board.cookie)).status,400);
   assert.equal((await call('portal/display/link','POST',{url:'/s#'+'a'.repeat(43)},board.cookie)).status,409);
+  const displayBeforeShare=await(await call('portal/display','GET',null,sa.cookie)).json();
+  assert.equal((await call('portal/staffing-link','POST',{},vol.cookie)).status,403);
+  assert.equal((await call('portal/staffing-link','POST',{},board.cookie,b)).status,403);
+  const staffingShare=await(await call('portal/staffing-link','POST',{},board.cookie)).json();assert.ok(staffingShare.url);
+  assert.equal((await(await call('portal/staffing-link','POST',{},board.cookie)).json()).url,staffingShare.url);
+  const staffingRedirect=await fetch(staffingShare.url,{redirect:'manual'});assert.equal(staffingRedirect.status,302);
+  const staffingDestination=new URL(staffingRedirect.headers.get('location'),base),staffingKey=staffingDestination.hash.slice(1);
+  const staffingRead=(home='huskvarna',method='GET',offset=0)=>fetch(base+'/api/public-staffing?'+new URLSearchParams({shelter:home,offset:String(offset)}),{method,headers:{'X-Staffing-Key':staffingKey}});
+  const staffingSource=new DatabaseSync(path.join(dir,'katthem.sqlite'));
+  const staffingDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const staffingInsert=staffingSource.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind,extra_info) VALUES(?,'22:00','23:00',?,0,'INTERN HEMLIG INFO',?,'event','HEMLIG INFO')");
+  const cancelledPublicId=Number(staffingInsert.run(staffingDay,'INSTÄLLT DELNINGSTEST',1).lastInsertRowid),activePublicId=Number(staffingInsert.run(staffingDay,'AKTIVT DELNINGSTEST',0).lastInsertRowid);
+  try{
+   const staffingResponse=await staffingRead();assert.equal(staffingResponse.status,200);assert.equal(staffingResponse.headers.get('cache-control'),'no-store');const publicData=await staffingResponse.json();
+   assert.ok(publicData.slots.some(s=>s.title==='AKTIVT DELNINGSTEST'));assert.ok(!JSON.stringify(publicData).includes('INSTÄLLT DELNINGSTEST'));assert.ok(!JSON.stringify(publicData).includes('HEMLIG INFO'));
+   for(const slot of publicData.slots)assert.deepEqual(Object.keys(slot).sort(),['date','start','end','title','booked','minimum_staff','green_booked','requires_green'].sort());
+   assert.equal((await staffingRead(b)).status,404);assert.equal((await staffingRead('huskvarna','POST')).status,405);assert.equal((await staffingRead('huskvarna','GET',1)).status,400);
+   assert.equal((await fetch(base+'/api/_screen/staffing')).status,404);
+   for(const asset of ['/bemanning','/staffing-public.js','/staffing-public.css'])assert.equal((await fetch(base+asset)).status,200);
+   assert.deepEqual(await(await call('portal/display','GET',null,sa.cookie)).json(),displayBeforeShare);
+   assert.equal((await call('portal/staffing-link','DELETE',null,board.cookie)).status,200);assert.equal((await staffingRead()).status,404);assert.equal((await displayGet()).status,200);
+  }finally{staffingSource.prepare('DELETE FROM slots WHERE id IN (?,?)').run(cancelledPublicId,activePublicId);staffingSource.close()}
   const firstScreenCookie=displayCookie;displayCookie='';await approveDevice(displayKey);const secondScreenCookie=displayCookie;
   assert.notEqual(firstScreenCookie,secondScreenCookie);
   assert.equal((await fetch(base+'/api/display?shelter=huskvarna',{headers:{'X-Display-Key':displayKey,cookie:firstScreenCookie}})).status,200);
