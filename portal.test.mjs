@@ -65,7 +65,7 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   const publicBefore=await displayGet('');assert.equal(publicBefore.status,200);assert.equal((await publicBefore.json()).device_registered,false);
   assert.equal((await displayGet('huskvarna','GET',Buffer.from(displayKey,'base64url').toString('hex'))).status,200);
   assert.equal((await fetch(base+'/s')).status,200);
-  for(const asset of ['/app.js','/style.css']){
+  for(const asset of ['/app.js','/modules.js','/manual.js','/style.css','/schedule-shared.css','/community.js','/display.js','/staffing-public.js']){
    const file=await fetch(base+asset);
    assert.equal(file.status,200);
    assert.match(file.headers.get('etag'),/^"[a-f0-9]{64}"$/);
@@ -105,20 +105,23 @@ test('Flera katthem: serverbehörighet, dataseparation, tilldelning, kalender oc
   const staffingInsert=staffingSource.prepare("INSERT INTO slots(date,start,end,title,capacity,note,cancelled,kind,extra_info) VALUES(?,'22:00','23:00',?,0,'INTERN HEMLIG INFO',?,'event','HEMLIG INFO')");
   const cancelledPublicId=Number(staffingInsert.run(staffingDay,'INSTÄLLT DELNINGSTEST',1).lastInsertRowid),activePublicId=Number(staffingInsert.run(staffingDay,'AKTIVT DELNINGSTEST',0).lastInsertRowid);
   staffingSource.prepare('UPDATE slots SET manual_names=? WHERE id=?').run('Malin Hemligefternamn',activePublicId);staffingSource.prepare('INSERT INTO bookings(slot_id,user_id) VALUES(?,?)').run(activePublicId,2);
+  const staffingRegistry=new DatabaseSync(path.join(dir,'shelters.sqlite'));
+  staffingRegistry.prepare('INSERT INTO activity_accounts(id,organization,name,email,created_at) VALUES(?,?,?,?,?)').run('staffing-count-regression','varnamo-huskvarna','Aktivitet Hemlig','activity-count@example.se',Date.now());
+  staffingRegistry.prepare('INSERT INTO activity_bookings(account_id,event_key,home,created_at) VALUES(?,?,?,?)').run('staffing-count-regression','local:huskvarna:'+activePublicId,'huskvarna',Date.now());
   try{
    const staffingResponse=await staffingRead();assert.equal(staffingResponse.status,200);assert.equal(staffingResponse.headers.get('cache-control'),'no-store');const publicData=await staffingResponse.json();assert.equal(new Date(publicData.start+'T12:00:00Z').getUTCDay(),1);assert.equal(new Date(publicData.end+'T12:00:00Z').getUTCDay(),0);
    const nextMonday=new Date(publicData.start+'T12:00:00Z');nextMonday.setUTCDate(nextMonday.getUTCDate()+7);const nextWeekDate=nextMonday.toISOString().slice(0,10);
    const datedRedirect=await fetch(staffingShare.url+'?week='+nextWeekDate,{redirect:'manual'});assert.equal(datedRedirect.status,302);assert.equal(new URL(datedRedirect.headers.get('location'),base).searchParams.get('week'),nextWeekDate);
    const readWeek=week=>fetch(base+'/api/public-staffing?'+new URLSearchParams({shelter:'huskvarna',week}),{headers:{'X-Staffing-Key':staffingKey}});
    const chosenWeek=await readWeek(nextWeekDate);assert.equal(chosenWeek.status,200);assert.equal((await chosenWeek.json()).start,nextWeekDate);assert.equal((await readWeek('2000-01-03')).status,410);assert.equal((await readWeek('2030-02-31')).status,400);
-   assert.ok(publicData.slots.some(s=>s.title==='AKTIVT DELNINGSTEST'));assert.deepEqual(publicData.slots.find(s=>s.title==='AKTIVT DELNINGSTEST').names,['Styrelse','Malin (manuellt)']);assert.ok(!JSON.stringify(publicData).includes('Hemligefternamn'));assert.ok(!JSON.stringify(publicData).includes('INSTÄLLT DELNINGSTEST'));assert.ok(!JSON.stringify(publicData).includes('HEMLIG INFO'));
+   assert.ok(publicData.slots.some(s=>s.title==='AKTIVT DELNINGSTEST'));assert.deepEqual(publicData.slots.find(s=>s.title==='AKTIVT DELNINGSTEST').names,['Styrelse','Malin (manuellt)']);assert.equal(publicData.slots.find(s=>s.title==='AKTIVT DELNINGSTEST').booked,3,'Ett konto, ett manuellt namn och en aktivitetsperson räknas en gång vardera');assert.ok(!JSON.stringify(publicData).includes('Hemligefternamn'));assert.ok(!JSON.stringify(publicData).includes('INSTÄLLT DELNINGSTEST'));assert.ok(!JSON.stringify(publicData).includes('HEMLIG INFO'));
    for(const slot of publicData.slots)assert.deepEqual(Object.keys(slot).sort(),['date','start','end','title','booked','minimum_staff','green_booked','requires_green','names'].sort());
    assert.equal((await staffingRead(b)).status,404);assert.equal((await staffingRead('huskvarna','POST')).status,405);assert.equal((await staffingRead('huskvarna','GET',1)).status,400);
    assert.equal((await fetch(base+'/api/_screen/staffing')).status,404);
    for(const asset of ['/bemanning','/staffing-public.js','/staffing-public.css'])assert.equal((await fetch(base+asset)).status,200);
    assert.deepEqual(await(await call('portal/display','GET',null,sa.cookie)).json(),displayBeforeShare);
    assert.equal((await call('portal/staffing-link','DELETE',null,board.cookie)).status,200);assert.equal((await staffingRead()).status,404);assert.equal((await displayGet()).status,200);
-  }finally{staffingSource.prepare('DELETE FROM bookings WHERE slot_id=?').run(activePublicId);staffingSource.prepare('DELETE FROM slots WHERE id IN (?,?)').run(cancelledPublicId,activePublicId);staffingSource.close()}
+  }finally{staffingRegistry.prepare('DELETE FROM activity_bookings WHERE account_id=?').run('staffing-count-regression');staffingRegistry.prepare('DELETE FROM activity_accounts WHERE id=?').run('staffing-count-regression');staffingRegistry.close();staffingSource.prepare('DELETE FROM bookings WHERE slot_id=?').run(activePublicId);staffingSource.prepare('DELETE FROM slots WHERE id IN (?,?)').run(cancelledPublicId,activePublicId);staffingSource.close()}
   const firstScreenCookie=displayCookie;displayCookie='';await approveDevice(displayKey);const secondScreenCookie=displayCookie;
   assert.notEqual(firstScreenCookie,secondScreenCookie);
   assert.equal((await fetch(base+'/api/display?shelter=huskvarna',{headers:{'X-Display-Key':displayKey,cookie:firstScreenCookie}})).status,200);

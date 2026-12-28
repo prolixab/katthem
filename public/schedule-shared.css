@@ -1,0 +1,9 @@
+/* Shared calendar controls and cards. Public and signed-in schedules use the same tokens. */
+:root{--schedule-card-radius:11px;--schedule-card-padding:14px 11px}
+.week-grid .slot{border-radius:var(--schedule-card-radius);padding:var(--schedule-card-padding);border-top-width:3px;border-top-style:solid;border-top-color:#cbd6bd}
+.week-grid .slot.understaffed{border-top-color:#b5362f}
+.week-grid .slot .time{font-size:13px;font-weight:700}
+.week-grid .slot .spots{font-size:12px}
+.week-grid .slot .has-experience{font-weight:600;color:#285b35}
+:is(.filters,.calendar-modes,.view-modes,.mobile-day-picker,.day-picker) button:is(.selected,[aria-pressed=true]){background:var(--green);color:var(--on-primary,#fff);border-color:var(--green)}
+@media(max-width:850px){.week-grid .slot{padding:15px}.week-grid .slot .time{font-size:14px}.week-grid .slot .spots{font-size:14px}}

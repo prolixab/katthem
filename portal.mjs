@@ -1,3 +1,4 @@
+import {serveStaticAsset} from './static-assets.mjs';
 import {createShortLinks} from './short-links.mjs';
 import {createCommunity,externalEventCount} from './community.mjs';
 import {setAdultConfirmation} from './adult-confirmation.mjs';
@@ -246,7 +247,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    if(write&&['/api/login','/api/password-reset/request','/api/password-reset/confirm'].includes(url.pathname)){const family=url.pathname==='/api/login'?'login':'reset',key=family+':'+req.socket.remoteAddress;let rate=rates.get(key);if(!rate||rate.until<Date.now()){rate={count:0,until:Date.now()+60000};rates.set(key,rate)}if(++rate.count>(family==='login'?15:10))fail('För många försök. Vänta en minut.',429)}
    if(url.pathname.startsWith('/l/')){if(!['GET','HEAD'].includes(req.method))fail('Metoden stöds inte.',405);limitRate('short-link:'+req.socket.remoteAddress,120);const location=shortLinks.resolve(url.pathname.slice(3),url.searchParams.get('week'));res.writeHead(302,{'Location':location,'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'});return res.end()}
    const communityFiles={'/aktiviteter':'community.html','/intresse':'community.html','/community-admin':'index.html','/statistik':'index.html','/short-links.js':'short-links.js','/theme.js':'theme.js','/community.js':'community.js','/community.css':'community.css'};
-   if(Object.hasOwn(communityFiles,url.pathname)){if(req.method!=='GET')fail('Metoden stöds inte.',405);const f=communityFiles[url.pathname];res.writeHead(200,{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});return res.end(readFileSync(path.join(root,'public',f)))}
+   if(Object.hasOwn(communityFiles,url.pathname)){if(!['GET','HEAD'].includes(req.method))fail('Metoden stöds inte.',405);const f=communityFiles[url.pathname];return serveStaticAsset(req,res,path.join(root,'public',f),{production:env.NODE_ENV==='production',headers:{'Content-Type':f.endsWith('.html')?'text/html; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}})}
    if(url.pathname.startsWith('/api/community/')){const route=url.pathname.slice(15),session=String(req.headers.cookie||'').match(/(?:^|; )activity_session=([^;]+)/)?.[1],setSession=(value,age=28800)=>res.setHeader('Set-Cookie','activity_session='+value+'; HttpOnly; SameSite=Strict; Path=/api/community; Max-Age='+age+(env.NODE_ENV==='production'?'; Secure':''));
     const fields=write?json(await bytes(req)):{};if(write){limitRate('community:'+req.socket.remoteAddress,25);if(fields.email)limitRate('community-email:'+String(fields.email).trim().toLowerCase(),5)}
     if(route==='activity/info'&&req.method==='GET'){
@@ -292,7 +293,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    }
    const registrationFiles={'/r':'registration.html','/registrera':'registration.html','/registration.js':'registration.js'};
    if(Object.hasOwn(registrationFiles,url.pathname)){
-    if(req.method!=='GET')fail('Metoden stöds inte.',405);const file=registrationFiles[url.pathname];res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});return res.end(readFileSync(path.join(root,'public',file)));
+    if(!['GET','HEAD'].includes(req.method))fail('Metoden stöds inte.',405);const file=registrationFiles[url.pathname];return serveStaticAsset(req,res,path.join(root,'public',file),{production:env.NODE_ENV==='production',headers:{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"}});
    }
    if(url.pathname==='/api/registration'){
     if(!['GET','POST'].includes(req.method))fail('Metoden stöds inte.',405);
@@ -315,8 +316,8 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
    if(url.pathname.startsWith('/api/_registration'))fail('Funktionen finns inte.',404);
    const displayFiles={'/s':'display.html','/visning':'display.html','/display.js':'display.js','/display.css':'display.css','/bemanning':'staffing.html','/staffing-public.js':'staffing-public.js','/staffing-public.css':'staffing-public.css'};
    if(Object.hasOwn(displayFiles,url.pathname)){
-    if(req.method!=='GET')fail('Endast läsning är tillåten.',405);const file=displayFiles[url.pathname];
-    res.writeHead(200,{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});return res.end(readFileSync(path.join(root,'public',file)));
+    if(!['GET','HEAD'].includes(req.method))fail('Endast läsning är tillåten.',405);const file=displayFiles[url.pathname];
+    return serveStaticAsset(req,res,path.join(root,'public',file),{production:env.NODE_ENV==='production',headers:{'Content-Type':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow, noarchive','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
    }
    if(url.pathname==='/api/public-staffing'){
     if(req.method!=='GET')fail('Endast läsning är tillåten.',405);
@@ -331,7 +332,7 @@ export async function createPortal({dataDir,host='127.0.0.1',port=3080,env=proce
     const start=day(offset),end=day(offset+6),w=await worker(home);
     const response=await fetch(w.address+'/api/_screen/staffing?'+new URLSearchParams({start,end}),{headers:{'x-portal-secret':secret}});if(!response.ok)fail('Bemanningen kunde inte hämtas.',503);const data=await response.json();
     for(const e of sharedEvents.list({source:home,user_id:-1,user:{role:'volunteer'},global:false},home))if(!e.cancelled&&e.date>=start&&e.date<=end)data.slots.push({date:e.date,start:e.start,end:e.end,title:e.title,booked:e.booked,minimum_staff:e.minimum_staff,green_booked:0,requires_green:false,names:e.names});
-    data.slots.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));const {primary,background,text}=readBranding(w.db);return send({shelter_name:house(home).name,start,end,slots:data.slots,branding:{primary,background,text}});
+    data.slots.sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));const {primary,background,text,accent}=readBranding(w.db);return send({shelter_name:house(home).name,start,end,slots:data.slots,branding:{primary,background,text,accent}});
    }
    if(url.pathname==='/api/_screen/staffing')fail('Funktionen finns inte.',404);
    if(url.pathname==='/api/display/enroll'){

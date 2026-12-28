@@ -91,9 +91,10 @@ export function displaySchedule(db,{name,show_names=false,now=new Date(),slotKey
 }
 // Only enough surname letters to distinguish booked people are exposed.
 export function staffingDisplayNames(db,slots){
- const people=[],bySlot=new Map();
+ const people=[],bySlot=new Map(),bookings=new Map();
+ if(slots.length)for(const person of db.prepare('SELECT b.slot_id,u.id,u.name FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.slot_id IN (SELECT value FROM json_each(?)) ORDER BY u.name COLLATE NOCASE,b.id').all(JSON.stringify(slots.map(s=>s.id)))){if(!bookings.has(person.slot_id))bookings.set(person.slot_id,[]);bookings.get(person.slot_id).push(person)}
  for(const slot of slots){
-  const booked=db.prepare('SELECT u.id,u.name FROM bookings b JOIN users u ON u.id=b.user_id WHERE b.slot_id=? ORDER BY u.name COLLATE NOCASE,b.id').all(slot.id).map(p=>({user_id:'user:'+p.id,name:p.name,manual:false}));
+  const booked=(bookings.get(slot.id)||[]).map(p=>({user_id:'user:'+p.id,name:p.name,manual:false}));
   const manual=manualParticipants(slot.manual_names).map(name=>({user_id:'manual:'+name.normalize('NFC').toLocaleLowerCase('sv-SE'),name,manual:true}));
   const rows=[...booked,...manual];bySlot.set(slot.id,rows);people.push(...rows);
  }

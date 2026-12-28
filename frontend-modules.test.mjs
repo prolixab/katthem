@@ -1,0 +1,9 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const source=readFileSync(new URL('./public/modules.js',import.meta.url),'utf8');
+function fixture(){const scripts=[],context={window:{},document:{createElement(){return {remove(){this.removed=true}}},head:{append(s){scripts.push(s)}}}};vm.runInNewContext(source,context);return {scripts,context,load:context.window.PortalModules.load}}
+test('Valfria moduler: samtidiga öppningar gör en hämtning och laddad modul återanvänds',async()=>{const f=fixture(),first=f.load('manual'),second=f.load('manual');assert.equal(first,second);assert.equal(f.scripts.length,1);assert.equal(f.scripts[0].src,'/manual.js');f.context.window.portalManualContent=()=>'<h2>Manual</h2>';f.scripts[0].onload();await first;await f.load('manual');assert.equal(f.scripts.length,1);await assert.rejects(f.load('https://outside.example/script.js'));assert.equal(f.scripts.length,1)});
+test('Valfria moduler: nätfel och ofullständig laddning går att försöka igen',async()=>{const f=fixture(),first=f.load('community');f.scripts[0].onerror();await assert.rejects(first);const second=f.load('community');assert.equal(f.scripts.length,2);f.scripts[1].onload();await assert.rejects(second);const third=f.load('community');f.context.window.mountCommunity=()=>{};f.scripts[2].onload();await third;assert.equal(f.scripts.length,3)});
+test('Första sidan laddar inte manual eller aktivitetsadministration i förväg',()=>{const html=readFileSync(new URL('./public/index.html',import.meta.url),'utf8');assert.match(html,/src="\/modules.js"/);assert.doesNotMatch(html,/src="\/(?:manual|community).js"/);const publicHtml=readFileSync(new URL('./public/community.html',import.meta.url),'utf8');assert.match(publicHtml,/src="\/community.js"/)});

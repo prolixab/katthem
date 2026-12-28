@@ -1189,3 +1189,21 @@ Admin/SA kan hämta och kopiera samma bemanningslänk direkt i veckoschemat med 
 
 ### Dela en bestämd bemanningsvecka
 I Dela bemanningsschema väljer admin/SA aktuell vecka, nästa vecka eller någon av de följande tre veckorna. Veckan som visas i det vanliga schemat är förvald om den finns i intervallet. Alternativet Aktuell vecka när länken öppnas ger den rullande grundlänken. Ett fast val lägger `week=ÅÅÅÅ-MM-DD` (måndagens datum) på samma kortlänk; omdirigeringen bevarar veckan. Valet roterar inga nycklar eller godkännanden. Servern verifierar datum och vecka. När veckan har passerat visas ett tydligt meddelande, utan att automatiskt visa en annan veckas bemanning; Idag öppnar den aktuella veckan.
+
+### Bemanningsantal efter optimering
+Bemanningsvyn använder samma färdigberäknade deltagarantal som det inloggade schemat. Konton, manuella namn och deltagare från aktivitetsgruppen räknas en gång vardera. Regressionstest täcker ett lokalt event med alla tre deltagartyper.
+
+### Gemensam schemastil
+`public/schedule-shared.css` delar passkortens grundform och valda reglage mellan inloggat schema och bemanningsvy. Båda använder mobil dagväljare upp till 850 px. Bemanningsvyn använder `PortalTheme.apply`, inklusive kontrastfärg på primärknappar; grönt betyder grönmarkerad volontär och full bemanning får neutrala kort så färgen inte förväxlas med egen bokning.
+
+### Skonsam uppdatering av bemanningsvyn
+Kalenderns DOM byggs bara om när data eller aktivt vy-/dag-/filterval ändras. Fokus på dagväljaren återställs utan rullning. Dolda flikar pausar periodiska anrop; synlig flik och återanslutning hämtar direkt. Vid fel töms schemat fortfarande omedelbart.
+
+### Samlad hämtning av bokade namn
+Bemanningsvyn hämtar kontonamn för samtliga synliga pass i en parameteriserad fråga med `json_each`, i stället för en fråga per pass. Ingen fråga görs för en tom vecka. Namnförkortning, ordning, manuella markeringar och hemavgränsning är oförändrade.
+
+### Gemensam cache för statiska filer
+`static-assets.mjs` ger publika JavaScript- och CSS-filer innehållsbaserad ETag och återvalidering (`public, no-cache`). En oförändrad fil ger 304; ändrad kod ger nytt innehåll. I produktion läses filerna en gång per serverprocess. HTML, tokens, schemadata och privata API-svar behåller `no-store`. Ingen lång cachetid införs på ofingeravtryckta adresser.
+
+### Valfri kod laddas vid behov
+`public/modules.js` laddar manualen (`public/manual.js`) först när manualavsnittet i Praktisk information öppnas. Den laddar aktivitets-/statistikmodulen först när dess inloggade vy öppnas. Publika intresse- och aktivitetssidor behåller direkt inläsning. Laddningar samordnas per modul och fel kan återförsökas. Manualens instruktioner uppdateras i `public/manual.js`; `portalManual()` i app.js är ingång och reservläge.

@@ -601,6 +601,8 @@ test('Gränssnitt: roller, öppet hus, påminnelser och bekräftelse över rekom
  assert.equal(vm.runInContext("experienceLabel({green_booked:1})",context),'✓ Grönmarkerad volontär bokad');
  vm.runInContext('newSlot()',context);assert.match(elements.get('#modal').innerHTML,/Skapa extra eller återkommande pass/);assert.match(elements.get('#modal').innerHTML,/slot-repeat/);assert.match(elements.get('#modal').innerHTML,/Varannan vecka/);
  // Manuals follow the signed-in role, including the shared introduction page.
+ // The detailed manual is an optional script, loaded before checking its role-specific text.
+ vm.runInContext(readFileSync(new URL('./public/manual.js',import.meta.url),'utf8')+'\nwindow.portalManualContent=portalManualContent;',context);
  vm.runInContext("view='info';render()",context);
  assert.match(elements.get('#app').innerHTML,/Manual för admin/);assert.ok(elements.get('#app').innerHTML.indexOf('Manual för admin')<elements.get('#app').innerHTML.indexOf('Lägga till och importera volontärer'));
  assert.match(elements.get('#app').innerHTML,/Skapa, ändra och ställa in pass/);for(const topic of ['Nyheter: publicera','Hantera volontärprofiler','Administration och bemanning','Prenumerera på mina pass','Lägga till och importera volontärer'])assert.ok(elements.get('#app').innerHTML.includes(topic));assert.equal((elements.get('#app').innerHTML.match(/registration-guide"/g)||[]).length,1);

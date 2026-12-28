@@ -1,3 +1,4 @@
+import {serveStaticAsset} from './static-assets.mjs';
 import {staffingDisplayNames} from './display.mjs';
 import {createGreenCancellationAlerts} from './green-cancellation-alerts.mjs';
 import {externalEventCount} from './community.mjs';
@@ -312,7 +313,6 @@ function resetRateLimit(req){
  let value=resetAttempts.get(key);if(!value){value={count:0,until:now+60000};resetAttempts.set(key,value)}
  if(++value.count>10)fail('För många försök. Vänta en minut.',429);
 }
-const staticValidators=new Map();
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
  const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
@@ -332,7 +332,7 @@ const server=http.createServer(async(req,res)=>{
   const range=scheduleRange(url.searchParams);schedule.ensure();ensureOpenHouse();
   const {slots}=scheduleData(db,{id:-1,role:'volunteer'},scheduleGreenIds(completedCounts()),range);
   const visible=slots.filter(s=>!s.cancelled&&s.date>=range.start&&s.date<=range.end),names=staffingDisplayNames(db,visible);
-  return send({slots:visible.map(s=>({date:s.date,start:s.start,end:s.end,title:s.title,booked:s.booked+(s.kind==='event'?externalEventCount(portalRegistry,'local:'+process.env.PORTAL_SHELTER_ID+':'+s.id):0),minimum_staff:s.minimum_staff,green_booked:s.green_booked,requires_green:s.kind!=='event',names:names.get(s.id)||[]}))});
+  return send({slots:visible.map(s=>({date:s.date,start:s.start,end:s.end,title:s.title,booked:s.booked,minimum_staff:s.minimum_staff,green_booked:s.green_booked,requires_green:s.kind!=='event',names:names.get(s.id)||[]}))});
  }
  if(url.pathname==='/api/_screen/booked'&&req.method==='POST'){
   if(!process.env.GATEWAY_SECRET)fail('Funktionen finns inte.',404);const p=await body(req);
@@ -712,25 +712,10 @@ const server=http.createServer(async(req,res)=>{
  }
  fail('Sidan finns inte.',404);
  }
- const files={'/':'index.html','/app.js':'app.js','/schedule-view.js':'schedule-view.js','/presence.js':'presence.js','/style.css':'style.css','/theme.js':'theme.js','/short-links.js':'short-links.js','/portal-cat.png':'portal-cat.png','/portal-cat-480.webp':'portal-cat-480.webp','/portal-cat-960.webp':'portal-cat-960.webp'};const file=files[url.pathname];if(!file){res.writeHead(404);return res.end('Not found')}
- const isAsset=file.endsWith('.js')||file.endsWith('.css');
- const conditional=['GET','HEAD'].includes(req.method)&&isAsset;
- let content;
- if(conditional){
-  let etag=production?staticValidators.get(file):null;
-  if(!etag){
-   content=readFileSync(path.join(root,'public',file));
-   etag='"'+createHash('sha256').update(content).digest('hex')+'"';
-   if(production)staticValidators.set(file,etag);
-  }
-  res.setHeader('ETag',etag);
-  res.setHeader('Cache-Control','public, no-cache');
-  if(req.headers['if-none-match']?.split(',').some(value=>['*',etag].includes(value.trim().replace(/^W\//,'')))){
-   res.writeHead(304);
-   return res.end();
-  }
- }else res.setHeader('Cache-Control',file.startsWith('portal-cat')?'public, max-age=86400':'no-store');
- res.setHeader('Content-Type',file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'text/javascript; charset=utf-8');res.end(req.method==='HEAD'?undefined:content??readFileSync(path.join(root,'public',file)));
+ const files={'/':'index.html','/app.js':'app.js','/modules.js':'modules.js','/manual.js':'manual.js','/schedule-view.js':'schedule-view.js','/presence.js':'presence.js','/style.css':'style.css','/schedule-shared.css':'schedule-shared.css','/theme.js':'theme.js','/short-links.js':'short-links.js','/portal-cat.png':'portal-cat.png','/portal-cat-480.webp':'portal-cat-480.webp','/portal-cat-960.webp':'portal-cat-960.webp'};const file=files[url.pathname];if(!file){res.writeHead(404);return res.end('Not found')}
+ if(/\.(?:js|css)$/.test(file))return serveStaticAsset(req,res,path.join(root,'public',file),{production});
+ res.setHeader('Cache-Control',file.startsWith('portal-cat')?'public, max-age=86400':'no-store');
+ res.setHeader('Content-Type',file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.png')?'image/png':file.endsWith('.webp')?'image/webp':'text/javascript; charset=utf-8');res.end(req.method==='HEAD'?undefined:readFileSync(path.join(root,'public',file)));
  }catch(e){if(!e.status)console.error(e);send({error:e.status?e.message:'Ett oväntat fel inträffade.',code:e.status?e.code:undefined},e.status||500)}
 });
 async function maintenance(){cancellationStats.purge();presence.purge();historyRetention.run();schedule.ensure();ensureOpenHouse();await Promise.all([reminders.run(),notifications.run(),csvExports.run(),passwordReset.runWelcome(),activityFollowup.run(),bulkMail.run()])}
