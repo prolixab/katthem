@@ -8,6 +8,21 @@ export function createShortLinks(db,{house,dataDir,calendarOwner=()=>null,now=()
  if(!db.prepare('PRAGMA table_info(portal_short_links)').all().some(c=>c.name==='owner'))db.exec("ALTER TABLE portal_short_links ADD COLUMN owner TEXT NOT NULL DEFAULT ''");
  if(!db.prepare('PRAGMA table_info(portal_short_links)').all().some(c=>c.name==='alias'))db.exec('ALTER TABLE portal_short_links ADD COLUMN alias TEXT');
  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS portal_short_link_alias ON portal_short_links(alias)');
+ if(!db.prepare('PRAGMA table_info(portal_short_links)').all().some(c=>c.name==='slug'))db.exec('ALTER TABLE portal_short_links ADD COLUMN slug TEXT');
+ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS portal_short_link_slug ON portal_short_links(slug)');
+ const slugify=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,55).replace(/-$/,'');
+ function readableAlias(row){
+  if(row.kind==='calendar')return ensureAlias(row).alias;
+  if(row.slug)return row.slug;
+  const purpose={staffing:'bemanning',display:'schema',interest:'intresse',registration:'registrering','activity-login':'aktiviteter',activity:slugify(row.label)||'aktivitet'}[row.kind];
+  const base=(slugify(house(row.home)?.name||row.home)||'katthem')+'-'+purpose;
+  let slug=base,n=2;
+  // Never reuse an old address, including after revocation or original-link rotation.
+  while(db.prepare('SELECT 1 FROM portal_short_links WHERE slug=? OR alias=? OR code=?').get(slug,slug,slug))slug=base+'-'+n++;
+  db.prepare('UPDATE portal_short_links SET slug=? WHERE code=? AND slug IS NULL').run(slug,row.code);
+  return db.prepare('SELECT slug FROM portal_short_links WHERE code=?').get(row.code).slug;
+ }
+
  function ensureAlias(row){
   if(row.alias)return row;
   for(let attempt=0;attempt<5;attempt++){
@@ -35,11 +50,11 @@ export function createShortLinks(db,{house,dataDir,calendarOwner=()=>null,now=()
 
   const encrypted=['display','calendar','staffing'].includes(row.kind),old=encrypted?db.prepare('SELECT * FROM portal_short_links WHERE home=? AND kind=? AND scope=? AND owner=? AND revoked_at IS NULL').get(home,row.kind,row.scope,row.owner):db.prepare('SELECT * FROM portal_short_links WHERE home=? AND kind=? AND scope=? AND token=? AND revoked_at IS NULL').get(home,row.kind,row.scope,row.token);if(old){db.prepare('UPDATE portal_short_links SET label=? WHERE code=?').run(p.label.trim(),old.code);return ensureAlias({...old,label:p.label.trim()})}const code=randomBytes(32).toString('base64url');db.prepare('INSERT INTO portal_short_links(code,home,kind,scope,token,label,created_at,revoked_at,owner) VALUES(?,?,?,?,?,?,?,NULL,?)').run(code,home,row.kind,row.scope,encrypted?encrypt(row.token):row.token,p.label.trim(),now(),row.owner);return ensureAlias(db.prepare('SELECT * FROM portal_short_links WHERE code=?').get(code))
  }
- function resolve(code,week=null){const calendar=code.endsWith('.ics');if(calendar)code=code.slice(0,-4);if(!/^(?:[A-Za-z0-9_-]{22}|[A-Za-z0-9_-]{43})$/.test(code))fail('Kortlänken finns inte eller är stängd.',404);const row=db.prepare('SELECT * FROM portal_short_links WHERE (code=? OR alias=?) AND revoked_at IS NULL').get(code,code);if(!row||calendar&&row.kind!=='calendar'||!current(row))fail('Kortlänken finns inte eller är stängd.',404);if(week!==null&&row.kind==='staffing'){
+ function resolve(code,week=null,range=null){const calendar=code.endsWith('.ics');if(calendar)code=code.slice(0,-4);if(!/^[A-Za-z0-9_-]{1,140}$/.test(code))fail('Kortlänken finns inte eller är stängd.',404);const row=db.prepare('SELECT * FROM portal_short_links WHERE (code=? OR alias=? OR slug=?) AND revoked_at IS NULL').get(code,code,code);if(!row||calendar&&row.kind!=='calendar'||!current(row))fail('Kortlänken finns inte eller är stängd.',404);if(range!==null&&row.kind==='staffing'){if(range!=='7days'||week!==null)fail('Välj antingen kalendervecka eller närmaste sju dagar.');const url=new URL(destination(row),'http://localhost');url.searchParams.set('range','7days');return url.pathname+url.search+url.hash;}if(week!==null&&row.kind==='staffing'){
    if(!/^\d{4}-\d{2}-\d{2}$/.test(week)||!Number.isFinite(Date.parse(week+'T12:00:00Z'))||new Date(week+'T12:00:00Z').toISOString().slice(0,10)!==week||new Date(week+'T12:00:00Z').getUTCDay()!==1)fail('Välj en giltig kalendervecka.');
    const url=new URL(destination(row),'http://localhost');url.searchParams.set('week',week);return url.pathname+url.search+url.hash;
   }return destination(row)}
- const link=(row,origin)=>new URL('/l/'+ensureAlias(row).alias+(row.kind==='calendar'?'.ics':''),origin).href;
+ const link=(row,origin)=>new URL('/l/'+readableAlias(row)+(row.kind==='calendar'?'.ics':''),origin).href;
  function list(home,origin,{owner=''}={}){return db.prepare('SELECT * FROM portal_short_links WHERE home=? ORDER BY created_at DESC').all(home).filter(r=>r.kind!=='calendar'||r.owner===owner).map(r=>({code:r.code,label:r.label,kind:r.kind,created_at:r.created_at,active:!r.revoked_at&&current(r),url:link(r,origin)}))}
  function revoke(home,code){if(!db.prepare('UPDATE portal_short_links SET revoked_at=? WHERE home=? AND code=? AND revoked_at IS NULL').run(now(),home,code).changes)fail('Kortlänken finns inte i katthemmet eller är redan stängd.',404)}
  function currentDisplayLink(home,origin){

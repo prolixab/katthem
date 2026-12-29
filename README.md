@@ -1180,7 +1180,7 @@ Det synliga versionsnumret och package.json-fältet displayVersion är 1.0.000. 
 Admin och SA kan hämta samma aktuella visningslänk under Visningsskärm för schemat. Hämtningen roterar inte nyckeln och ändrar inte godkända datorer, revisioner eller säkerhetsinställningar. Nya länkar sparas krypterat i den befintliga länklagringen. Äldre länkar kan hämtas om de redan har sparats som kortlänk; annars måste hela originaladressen klistras in en gång från skärmens bokmärke. Servern verifierar att den tillhör valt hem och är aktuell innan den sparas. Kontrollsummor återskapas inte och ingen ny visningslänk genereras vid denna åtgärd.
 
 ### Kortare delningsadresser
-Kortlänkar visas som `/l/` följt av en slumpmässig kod på 22 tecken (128 bitar). Befintliga 43-teckensadresser fortsätter fungera. Ett beständigt alias till samma post skapas när länken hämtas eller listas; inga originalnycklar, godkända visningsdatorer eller giltighetstider ändras. Båda adresserna följer samma återkallelse och originalets behörigheter. Kalenderprenumerationer behåller ändelsen `.ics`.
+Tidigare kortlänkar visades som `/l/` följt av en slumpmässig kod på 22 tecken (128 bitar). Dessa ersätts nu vid kopiering av läsbara adresser, med undantag för privata kalenderlänkar. Befintliga 43-teckensadresser fortsätter fungera. Ett beständigt alias till samma post skapas när länken hämtas eller listas; inga originalnycklar, godkända visningsdatorer eller giltighetstider ändras. Båda adresserna följer samma återkallelse och originalets behörigheter. Kalenderprenumerationer behåller ändelsen `.ics`.
 
 ### Delbart bemanningsschema för volontärer
 Admin/SA kan hämta och kopiera samma bemanningslänk direkt i veckoschemat med **Dela bemanningsschema**, eller under Systeminställningar → Visningsskärm för schemat. Båda öppnar samma dialog och återanvänder den aktiva länken. Alla med länken kan läsa en minimerad översikt med tider, passnamn, antal bokade, bemanningsmål och grönmarkering som antal/status. Bokade namn visas enligt hemmens visningsschema: förnamn och minsta särskiljande del av efternamnet vid lika förnamn. Även manuella namn förkortas och märks manuellt. Gemensamma event använder samma minimerade namn som den vanliga visningssidan. Kontaktuppgifter, födelsedata, interna anteckningar och dörrkod lämnas inte ut. Inställda och arkiverade pass döljs på servern, även gemensamma event. Manuella namn räknas i antal men är aldrig grönmarkerade.
@@ -1207,3 +1207,10 @@ Bemanningsvyn hämtar kontonamn för samtliga synliga pass i en parameteriserad 
 
 ### Valfri kod laddas vid behov
 `public/modules.js` laddar manualen (`public/manual.js`) först när manualavsnittet i Praktisk information öppnas. Den laddar aktivitets-/statistikmodulen först när dess inloggade vy öppnas. Publika intresse- och aktivitetssidor behåller direkt inläsning. Laddningar samordnas per modul och fel kan återförsökas. Manualens instruktioner uppdateras i `public/manual.js`; `portalManual()` i app.js är ingång och reservläge.
+
+
+### Läsbara kortlänkar och närmaste sju dagar
+
+Delade kortlänkar får beständiga läsbara adresser, exempelvis `/l/huskvarna-bemanning` och `/l/varnamo-intresse`. Vid namnkollision används ett löpnummer. En tidigare adress återanvänds aldrig efter stängning eller byte. Äldre alias på 22 tecken och ursprungliga koder fortsätter fungera. Privata kalenderprenumerationer behåller slumpmässiga alias. Originalets behörigheter, återkallelse och visningsdatorernas godkännande gäller fortfarande. Adressen omdirigerar till originalets skyddade länk.
+
+I Dela bemanningsschema finns även **Närmaste 7 dagarna**. Länken använder `range=7days` och visar dagens datum i Stockholm till och med sex dagar framåt, även över månads- och årsskiften. Kalenderveckor och befintliga veckolänkar fungerar som tidigare. Val av både fast vecka och rullande period avvisas.

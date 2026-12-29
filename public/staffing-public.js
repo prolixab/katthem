@@ -1,5 +1,6 @@
 const home=new URLSearchParams(location.search).get('shelter')||'',key=location.hash.slice(1);
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rolling=new URLSearchParams(location.search).get('range')==='7days';
 let renderedSignature='',offset=0,data=null,pending=false,filter='needs',view='week',selectedDay='',requestedWeek=new URLSearchParams(location.search).get('week')||'';
 const label=date=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',weekday:'long',day:'numeric',month:'short'}).format(new Date(date+'T12:00:00Z'));
 const weekday=date=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',weekday:'long'}).format(new Date(date+'T12:00:00Z'));
@@ -8,7 +9,7 @@ function weekNumber(date){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.get
 function render(){
  if(!data)return;
  window.PortalTheme?.apply(data.branding);
- $('home').textContent=data.shelter_name+' · Bemanningsöversikt';$('period').textContent=label(data.start)+' – '+label(data.end);$('week-label').textContent='Vecka '+weekNumber(data.start);
+ $('home').textContent=data.shelter_name+' · Bemanningsöversikt';$('period').textContent=label(data.start)+' – '+label(data.end);$('week-label').textContent=rolling?'7 dagar':'Vecka '+weekNumber(data.start);
  $('prev').disabled=offset===0||pending;$('next').disabled=offset===28||pending;
  for(const [id,active] of [['filter-all',filter==='all'],['filter-needs',filter==='needs'],['view-week',view==='week'],['view-list',view==='list']]){$(id).className=active?'selected':'';$(id).setAttribute('aria-pressed',String(active))}
  const all=data.slots.filter(s=>!s.cancelled),slots=all.filter(s=>filter==='all'||needs(s));
@@ -27,7 +28,7 @@ async function refresh(){
  if(pending)return;const requestWeek=requestedWeek,requestOffset=offset,isCurrent=()=>requestedWeek===requestWeek&&(requestWeek||offset===requestOffset);pending=true;$('prev').disabled=true;$('next').disabled=true;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
  try{
-  const response=await fetch('/api/public-staffing?'+new URLSearchParams({shelter:home,...(requestWeek?{week:requestWeek}:{offset:String(requestOffset)})}),{headers:{'X-Staffing-Key':key},cache:'no-store',credentials:'omit',signal:controller.signal});
+  const response=await fetch('/api/public-staffing?'+new URLSearchParams({shelter:home,...(rolling?{range:'7days'}:{}),...(requestWeek?{week:requestWeek}:{offset:String(requestOffset)})}),{headers:{'X-Staffing-Key':key},cache:'no-store',credentials:'omit',signal:controller.signal});
   if(!response.ok){if(requestedWeek&&[400,410].includes(response.status))throw Error((await response.json()).error||'Den valda veckan kan inte visas. Välj Idag.');throw Error([403,404].includes(response.status)?'Länken är ogiltig eller stängd. Be admin om en aktuell bemanningslänk.':'Schemat kunde inte hämtas. Försöker igen automatiskt.')}
   const received=await response.json();if(!isCurrent())return;data=received;if(requestedWeek){const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),monday=new Date(now+'T12:00:00Z');monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7);offset=Math.round((new Date(data.start+'T12:00:00Z')-monday)/86400000)}$('status').textContent='Uppdaterat '+new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Stockholm',hour:'2-digit',minute:'2-digit'}).format(new Date());
  }catch(error){if(!isCurrent())return;data=null;renderedSignature='';$('schedule').replaceChildren();$('summary').textContent='';$('period').textContent='';$('week-label').textContent='';$('day-picker').replaceChildren();$('status').textContent=error.name==='AbortError'?'Svaret dröjer. Försöker igen automatiskt.':error.message}
